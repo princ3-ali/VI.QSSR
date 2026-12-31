@@ -15,7 +15,7 @@ The QSSR module did not load on 7.40 either, so I backported it: the [converter]
 
 1. Convert your own `libScePsmlMfsr2b.prx` (decrypted or fake-signed) with the **[converter](https://princ3-ali.github.io/VI.QSSR/)**. It runs in your browser and uploads nothing.
 2. With the game closed, copy the result to `/data/VI-QSSR/libScePsmlMfsr2b.prx` on the PS5.
-3. Get FGNG from [its own page](https://github.com/Swordpdf/ps5-fgng) and `VI.QSSR-fgng.elf` from [Releases](https://github.com/princ3-ali/VI.QSSR/releases). Load both, then start the game. Keep FGNG's **Launch Render Size** at **As shipped**.
+3. Get FGNG from [its own page](https://github.com/Swordpdf/ps5-fgng) and the `.elf` file from the [latest release](https://github.com/princ3-ali/VI.QSSR/releases/latest). Load both, then start the game. Keep FGNG's **Launch Render Size** at **As shipped**.
 4. Under **Settings → Display → Upscaling**, turn on QSSR and choose your settings. Size changes need a game restart.
 
 The "untested module" warning is expected, because the converted file differs from the original. VI.QSSR saves its settings and `payload.log` in `/data/VI-QSSR/`.
