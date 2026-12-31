@@ -75,7 +75,6 @@ struct qs_report {
     uint32_t sharpness; /* 0 disables the optional pass, otherwise 0..1 float bits */
     uint32_t command_offset; /* PSML only, relative to this command buffer */
     uint8_t dirty; /* TAA history needs a reset on the next native frame */
-    uint8_t low_off;  /* beside FGNG: Off keeps the input size */
     uint8_t sharp;    /* sharper texture levels while QSSR is on */
 };
 struct qs_state {

@@ -42,6 +42,8 @@ The "untested module" warning is expected, because the converted file differs fr
 | QSSR Sharpness | 0 to 100 | live |
 | QSSR Sharp Textures | On, Off | live |
 
+Turning QSSR off returns the game to its normal 1440p picture.
+
 ## How to check that QSSR is working
 
 1. Turn on QSSR under **Settings → Display → Upscaling** and restart the game if you changed a size.
@@ -55,6 +57,8 @@ QSSR: active at 1706x960 to 2560x1440
 ```
 
 It means QSSR has replaced the game's own upscaler (TAA). The first size is what the game renders, and the second is what QSSR outputs. Yours should match the sizes you chose. The line is written once per game start.
+
+When you turn QSSR off or on in the menu, the log also shows the real sizes, for example `QSSR: switched off, 2560x1440 to 2560x1440`.
 
 **These lines should come before it:**
 

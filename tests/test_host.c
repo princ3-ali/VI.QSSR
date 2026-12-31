@@ -310,10 +310,6 @@ static void test_fgng(void) {
     reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget(5212ull<<20); memset(pad,0xcc,sizeof pad); qs_start();
     assert(!qs_installed && !writes && !stopped);              /* no room at all */
     reset(); qs_start(); assert(qs_installed && !clock_ms);   /* no FGNG: no waiting */
-    struct qs_state s;
-    memcpy(&s,state,sizeof s); assert(!s.report.low_off);      /* without FGNG, Off stays the game's */
-    reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget(5212ull<<20); qs_start();
-    memcpy(&s,state,sizeof s); assert(qs_installed && s.report.low_off);
     /* Launch Render Size other than As shipped: say which setting it is. */
     reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget(5212ull<<20); bytes[3][5]^=1; qs_start();
     assert(!qs_installed && !writes && strstr(notice,"Launch Render Size"));
@@ -526,7 +522,9 @@ int main(void) {
         memcpy(state,&r,sizeof r);
         refresh[0]=0;
         qs_tick(5000*j+1000);
-        assert(!qs_change_until && qs_mode()==target);
+        assert(!qs_change_until && qs_mode()==target && qs_sizes_at==5000*j+2500);
+        qs_tick(5000*j+3000);
+        assert(!qs_sizes_at && strstr(lines_said,target ? "QSSR: switched on" : "QSSR: switched off"));
     }
 #ifdef VI_QSSR_LIVE_INPUT
     /* Scroll twice, then rebuild once. No acknowledgement until a

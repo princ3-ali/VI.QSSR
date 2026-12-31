@@ -48,7 +48,7 @@ for line in header.split('qs_routes[] = {')[1].split('};')[0].splitlines():
 def layout():
     fields = ['report.active','report.phase','report.width','report.height',
               'report.input','report.sharpness','report.input_scale','report.frames','report.skipped','report.requested',
-              'report.snapshots','report.bypasses','report.retained','report.launches','report.aux_frames','report.dirty','report.low_off','report.sharp',
+              'report.snapshots','report.bypasses','report.retained','report.launches','report.aux_frames','report.dirty','report.sharp',
               'api.dispatch','context','input_lines','output_lines','input_scale','output_scale']
     with TemporaryDirectory() as directory:
         exe = Path(directory)/'layout.exe'
@@ -250,7 +250,6 @@ def check(base, offsets, iw, ih, oh):
     for p in (taa,rec,submit,dims,copy):
         u.hook_add(uc.UC_HOOK_CODE,event,begin=p,end=p)
     previous=drawing=False
-    latched=initial[1]      # the input size of the last rebuild
     frames=0
     active=0
     bypasses=0
@@ -269,21 +268,12 @@ def check(base, offsets, iw, ih, oh):
             u.reg_write(rsp,top)
             u.emu_start(base+V['resize_site'],base+V['resize_site']+5,count=200)
             assert calls==[dims]
-            latched=input_bits
             calls.clear()
         write(top-8,'Q',end)
         u.reg_write(rsp,top-8)
         u.reg_write(regs[0],view)
         u.emu_start(base+V['scale_site'],end,count=200)
         assert get(view+144,'2I')==((input_bits,output_bits) if enabled else (0x3f2aaaab,0x3f2aaaab))
-        assert u.reg_read(rsp)==top
-        write(state+offsets['report.low_off'],'B',1)
-        write(top-8,'Q',end)
-        u.reg_write(rsp,top-8)
-        u.reg_write(regs[0],view)
-        u.emu_start(base+V['scale_site'],end,count=200)
-        assert get(view+144,'2I')==((input_bits,output_bits) if enabled else (latched,latched))
-        write(state+offsets['report.low_off'],'B',0)
         assert u.reg_read(rsp)==top
         write(tex[1],'I',12 if problem=='alias' else 13)
         outputs=(target,101,102,103,104,105,override)

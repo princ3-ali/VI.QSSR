@@ -19,7 +19,7 @@ def generate(folder, *, live_input=False):
     labels = [
         ("vip_sec_upscaling", "Upscaling"),
         ("vip_qssr", "QSSR"),
-        ("vip_qssr_desc", "Switch between QSSR and TAA."),
+        ("vip_qssr_desc", "Off: the game's own 1440p picture."),
         ("vip_qssr_input", "QSSR Input"),
         ("vip_qssr_input_desc", "Experimental live resize." if live_input else
          "Scene resolution before upscaling. Applies on restart."),

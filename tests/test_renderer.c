@@ -361,13 +361,6 @@ int main(void) {
     assert(!copies && qs.report.snapshot_status==2);
     raw[0]=handle(1); raw[1]=handle(2); raw[5]=handle(3);
     assert(qs.report.phase==QS_STANDBY && allocations==1);
-    /* Off beside FGNG: the TAA renders and resolves at the input size. */
-    qs.report.low_off=1;
-    qs_scale(qs_taa.w);
-    assert(lines(qs_taa.w[36])==1080 && lines(qs_taa.w[37])==1080);
-    qs.report.input_scale=0; qs_scale(qs_taa.w); qs.report.input_scale=0x3f000000;
-    assert(qs_taa.w[36]==qs_default_scale && qs_taa.w[37]==qs_default_scale);
-    qs.report.low_off=0;
     int off=0,on=1;
     _Static_assert(offsetof(struct qs_frame,constants)+14*4==104,"PSML option bits");
     for (int i=0;i<4;i++) {

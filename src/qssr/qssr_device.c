@@ -124,12 +124,10 @@ fail:
 }
 
 /* GTA's TAA renderer has separate render and resolve scales. Off reads
-   the very same constant as the original two-field broadcast, or the
-   input size beside FGNG. */
+   the very same constant as the original two-field broadcast. */
 void qs_scale(uint32_t *view) {
-    uint32_t input=qs.report.input_scale, output=input;
-    if (qs.report.active) output=qs.output_scale;
-    else if (!qs.report.low_off || !input) input=output=qs_default_scale;
+    uint32_t input=qs.report.input_scale, output=qs.output_scale;
+    if (!qs.report.active) input=output=qs_default_scale;
     view[36]=input;
     view[37]=output;
 }

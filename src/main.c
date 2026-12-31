@@ -25,7 +25,7 @@
 #include "proc_list.h"
 #include "paths.h"
 #define OLD_LOGS 2
-#define VERSION "0.2.7-fgng20"
+#define VERSION "0.2.7-fgng21"
 #define LOCK_PORT 47992
 #define LE_LOCK_PORT 47991
 static const char g_build[]="VI.QSSR " VERSION;

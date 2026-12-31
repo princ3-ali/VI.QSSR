@@ -334,6 +334,7 @@ static void qs_after_fgng(void) {
 #endif
 }
 
+static int64_t qs_sizes_at;
 static void qs_start(void) {
     if (!qs_available) return;
     struct qs_state state={.label="MainCTX"};
@@ -342,6 +343,7 @@ static void qs_start(void) {
     qs_input_choice=input_index(settings.input);
     if (qs_input_choice<0) return;
     qs_sharpness=settings.sharpness;
+    qs_sizes_at=0;
 #ifdef VI_QSSR_LIVE_INPUT
     qs_input_due=qs_input_sent=0;
 #endif
@@ -384,7 +386,6 @@ static void qs_start(void) {
     }
     /* Last: the game must not read its budget between FGNG's writes and ours. */
     qs_after_fgng();
-    state.report.low_off=(uint8_t)qs_beside_fgng;
     qs_installed=qs_publish(&state);
     if (qs_installed)
         QS_TRACE("QSSR: %up graphics pool %u MiB, %u budget sites verified",
@@ -553,13 +554,21 @@ static int qs_request(int target,int64_t now) {
     QS_TRACE("QSSR: requested live %s, rebuild count %u",target?"QSSR":"TAA",r.rebuilds);
     return 0;
 }
+/* The sizes GTA really uses after a switch, for payload.log. */
+static void qs_log_sizes(int64_t now) {
+    if (!qs_sizes_at || now<qs_sizes_at) return;
+    qs_sizes_at=0;
+    uint32_t size[4];
+    const int mode=qs_provider_mode();
+    if (mode>=0 && !qs_read(g_base+QS_TAA+17*4,size,sizeof size))
+        lg("QSSR: switched %s, %ux%u to %ux%u",mode ? "on" : "off",size[0],size[1],size[2],size[3]);
+}
 static void qs_follow_change(const struct qs_report *r,int64_t now) {
     if (!qs_change_until) return;
     int mode=qs_provider_mode();
     if (mode==qs_change_target && mode==r->active &&
         (mode ? r->phase==QS_DRAWING : r->phase==QS_STANDBY)) {
-        QS_TRACE("QSSR: base renderer, switched to %s, rebuild count %u",mode?"QSSR":"TAA",r->rebuilds);
-        /* The Performance row already handles On / Off Messages. */
+        qs_sizes_at=now+1500;
         qs_change_until=0;
     } else if (now>=qs_change_until) {
         /* Cancel a pending change only if the old renderer is still stable.
@@ -617,6 +626,7 @@ static void qs_tick(int64_t now) {
     if (r.phase==QS_SELECTED_EARLY || r.phase==QS_UNAVAILABLE || r.phase==QS_DRAWING ||
         (r.phase>=QS_DIMENSIONS && r.phase<=QS_CONTEXT_CREATE && r.error)) qs_waiting=0;
     qs_follow_change(&r,now);
+    qs_log_sizes(now);
     int pending=qs_change_until!=0;
 #ifdef VI_QSSR_LIVE_INPUT
     qs_size_tick(&r,now);
