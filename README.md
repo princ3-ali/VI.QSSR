@@ -1,51 +1,28 @@
-# VI.QSSR
+# VI.QSSR on firmware 7.40, with FGNG
 
-Adds **QSSR (Quick Spectral Super Resolution)** to Grand Theft Auto VI.
+Runs Sony's QSSR upscaler in GTA VI on a base PS5 with firmware **7.40**, beside [FGNG](https://github.com/Swordpdf/ps5-fgng) frame generation. A fork of [VI.QSSR](https://github.com/Clippy95/VI.QSSR) by Clippy95.
 
-**v0.2.7** adds support for GTA VI **01.002.001** alongside **01.003.001**. The same ELF detects the game version automatically on both `PPSA01547` and `PPSA38500`.
-
-> [!NOTE]
-> VI.QSSR requires a jailbroken base PS5 and a dumped copy of the game. Unmodified PSN and retail copies are unsupported.
-
-## Compatibility
-
-I tested VI.QSSR on my own PS5 running firmware **14.23**. I suspect **12.00** is the minimum firmware for the QSSR module, but I haven’t confirmed it.
-
-- **01.002.001** — Run VI.QSSR without Leonida to use the Upscaling menu.
-- **01.003.001** — Run VI.QSSR on its own or alongside [Leonida Enhanced Edition](https://github.com/lowbit/leonida-enhanced-edition). The latest version I’ve tested is **3.3.0**.
+> [!IMPORTANT]
+> A research project, provided as is and without support. Tested on one console only. Save your game first. No Sony or Rockstar files are included, and none will be provided.
 
 ## Setup
 
-1. Place `libScePsmlMfsr2b.prx` (not included) in `/data/VI-QSSR/` or `/data/QSSR/`.
-2. Load `VI.QSSR.elf` before starting GTA VI.
-3. Enable QSSR under **Settings → Display → Upscaling**.
+1. Convert your own **decrypted** `libScePsmlMfsr2b.prx` with the **[converter](https://princ3-ali.github.io/VI.QSSR/)**. It runs in your browser and uploads nothing.
+2. With the game closed, copy the result to `/data/VI-QSSR/libScePsmlMfsr2b.prx` on the PS5.
+3. Load FGNG and `VI.QSSR-fgng.elf` from [Releases](https://github.com/princ3-ali/VI.QSSR/releases), then start the game. Keep FGNG's **Launch Render Size** at **As shipped**.
+4. Under **Settings → Display → Upscaling**, turn on QSSR and choose an input and output size. Size changes need a game restart.
 
-VI.QSSR saves settings and logs in `/data/VI-QSSR/`. You can check the selected PRX path and SHA-256 in `payload.log`.
+The "untested module" warning is expected.
 
-## Image quality
+## Tested
 
-GTA VI renders the scene at the selected input resolution. QSSR then upscales it to the output resolution. Lower input resolutions can make fine details and ray-traced effects look softer.
+| | |
+| --- | --- |
+| Ran on | base PS5 on 7.40, GTA VI `PPSA38500` 01.003.001, FGNG 1.0.1-lsfg4-test8 |
+| Not tested | Leonida Enhanced Edition, running without FGNG, 1008p input, 1800p output, [other firmware](converter/README.md#other-firmware) |
 
-| Native 1440p (TAA) | QSSR (1080p → 1440p) |
-| :---: | :---: |
-| [![Scooter and palm trees at native 1440p](images/native-1440p.png)](images/native-1440p.png) | [![Same scene upscaled from 1080p to 1440p with QSSR](images/qssr-1080p-to-1440p.png)](images/qssr-1080p-to-1440p.png) |
+## More
 
-## Module compatibility
+[Results and logs](RESULTS.md) · [How the converter works](converter/README.md) · [Settings, build and credits](DETAILS.md) · [Code changes](https://github.com/princ3-ali/VI.QSSR/compare/ace5421...fw7.40-fgng)
 
-VI.QSSR was tested with version **1.1** of `libScePsmlMfsr2b.prx`.
-
-**SHA-256** `3e038374368d196c9bc42cc0167e80a63f29d4413d7110e4233b3bfb3ae25a18`
-
-VI.QSSR can load other builds if all eight required exports pass validation. If you use an untested build, you’ll see a warning once per game launch.
-
-![QSSR settings showing 1112p input, 1440p output and sharpness 15](images/upscaling.png)
-
-## Credits
-
-- [exploitizm](https://github.com/exploitizm) — GTA VI **01.002.001** support ([#8](https://github.com/Clippy95/VI.QSSR/pull/8)).
-- [Leonida Enhanced Edition 3.3.0](https://github.com/lowbit/leonida-enhanced-edition) and VI-Patch 1.9.5 — startup and settings menu code. See the [original contributor credits](https://github.com/lowbit/leonida-enhanced-edition/blob/v1.2.0/README.md#credits).
-- Swordpdf — named settings using the option lists documented in [ps5-mvfg](https://github.com/Swordpdf/ps5-mvfg).
-- Thomas Pornin — [BearSSL](https://bearssl.org/) SHA-256 implementation ([MIT license](third_party/bearssl/LICENSE)).
-- [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk) — build tools at revision `dfcd88c`.
-
-[GPL-3.0](LICENSE)
+[GPL-3.0](LICENSE). Written with the help of an AI assistant. Not made or approved by Sony or Rockstar Games.
