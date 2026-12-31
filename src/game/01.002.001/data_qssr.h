@@ -13,9 +13,18 @@
 #define QS_UPSCALER     0xb3d2b70u
 #define QS_TAA          0xb3d2db0u
 #define QS_AGC_COMMANDS 0x12610u  /* graphics thread context member */
+/* Clear of FGNG, which owns 0xE7C7000..0xE7C8000, 0xE7C5520..0xE7C6000 and
+   0xE7C6000..0xE7C6040 (after shrinking other_fg_bytes from 0x1000 to 0x40). */
 #define QS_PM4    0x8F6A600u
 #define QS_PM4_END 0x8F6AB60u /* caves:ignore: exclusive upper bound */
 #define QS_CODE  0x8F6ABC0u
 #define QS_LIMIT 0x8F6B700u
-#define QS_STATE 0xE7C6000u
-#define QS_END   0xE7C6210u  /* caves:ignore: exclusive upper bound */
+#define QS_STATE 0xE7C6D00u
+#define QS_END   0xE7C6F00u  /* caves:ignore: exclusive upper bound */
+#define FG_LAUNCH 0xE7C7800u /* FGNG's launch block */
+#define FG_SLOT   0xA3EAA28u /* the import FGNG hooks last */
+#define FG_PAD    0x8F69300u /* code padding shared with FGNG */
+#define FG_PAD_END 0x8F6C000u
+/* {address, size} of VI-Patch's places in the padding. Used only as a last resort. */
+#define FG_CAVES {0x8F69400u,0x14B},{0x8F6954Cu,0x31},{0x8F6A220u,0x4C},{0x8F6A270u,0x12E}, \
+    {0x8F6A400u,0x1FA},{0x8F6B880u,0x4F},{0x8F6B8D0u,0x81},{0x8F6B954u,0x3E},{0x8F6BFA8u,0x50}
