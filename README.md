@@ -101,7 +101,7 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 - **Menu:** its rows are added behind FGNG's, so both show up. For this, two jumps in FGNG's running menu code are pointed at VI.QSSR. FGNG's file on the console is not changed.
 - **Safety:** if a place is not as expected, VI.QSSR does not turn QSSR on.
 
-The fork also adds 1008p input, 1800p output and the QSSR Sharp Textures switch. [See all code changes](https://github.com/princ3-ali/VI.QSSR/compare/ace5421...fw7.40-fgng)
+The fork also adds 1008p input, 1800p output and the QSSR Sharp Textures switch. [See all code changes](https://github.com/princ3-ali/VI.QSSR/compare/ace5421...qssr-fgng)
 
 ## The module converter
 
