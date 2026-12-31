@@ -1,4 +1,4 @@
-# VI.QSSR beside FGNG, on firmware 7.40
+# VI.QSSR for FGNG
 
 Runs Sony's QSSR upscaler and [FGNG](https://github.com/Swordpdf/ps5-fgng) frame generation **side by side** in GTA VI, on a base PS5 with firmware **7.40**.
 
@@ -86,7 +86,7 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 
 | | |
 | --- | --- |
-| Ran on | base PS5 on 7.40, GTA VI `PPSA38500` 01.003.001, FGNG 1.0.1-lsfg4-test8 |
+| Ran on | base PS5 on 7.40, GTA VI `PPSA38500` 01.003.001, FGNG 1.0.1-lsfg4-test8 and 1.0.1-lsfg4-test8-logs |
 | Reported to work by a user | firmware 8.00, GTA VI `PPSA01547` 01.003.001, FGNG test 7 |
 | Sizes tested | include 1008p input and 1800p output |
 | Also worked with | [VIModLoader](https://github.com/flashierpeak/VIModLoader) and the Real Vehicles Pack |
