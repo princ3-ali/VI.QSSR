@@ -32,7 +32,7 @@ The "untested module" warning is expected.
 | Sizes tested | include 1008p input and 1800p output |
 | Also worked with | [VIModLoader](https://github.com/flashierpeak/VIModLoader) and the Real Vehicles Pack |
 | Not working yet | [OpenLeonidaMenu](https://github.com/jamesst20/OpenLeonidaMenu/releases/tag/v0.8.0-menu) v0.8.0: the game crashed after a few minutes. Cause not known. |
-| Not tested | Leonida Enhanced Edition |
+| Not tested / not supported | Leonida Enhanced Edition |
 
 ## More
 
