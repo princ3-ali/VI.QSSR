@@ -4,7 +4,7 @@ Runs Sony's QSSR upscaler and [FGNG](https://github.com/Swordpdf/ps5-fgng) frame
 
 I made this fork to use QSSR and FGNG together on my PS5, which is on firmware 7.40. [VI.QSSR](https://github.com/Clippy95/VI.QSSR) by Clippy95 brings QSSR to the game, and [FGNG](https://github.com/Swordpdf/ps5-fgng) by Swordpdf brings the frame generation. Both wanted the same places in the game's memory, so I changed VI.QSSR to make room for FGNG. FGNG's own files are used as released.
 
-The QSSR module did not load on 7.40 either, so I backported it: the [converter](#the-module-converter) makes your own copy of the module work on 7.40. It has also been reported to work on 8.00. It may or may not work on other firmware versions around that, because I could only test 7.40 myself. With some logs (`/data/VI-QSSR/payload.log`), I may be able to get it to work on other versions.
+The QSSR module did not load on 7.40 either, so I backported it: the [converter](#the-module-converter) makes your own copy of the module work on 7.40. Reported to work on 8.00 as well. It may or may not work on other firmware versions around that, because I could only test 7.40 myself. With some logs (`/data/VI-QSSR/payload.log`), I may be able to get it to work on other versions.
 
 > [!IMPORTANT]
 > A research project, provided as is, with no guarantee of support. I tested it on one console only. Save your game first. No Sony or Rockstar files are included, and none will be provided.
@@ -87,7 +87,7 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 | | |
 | --- | --- |
 | Ran on | base PS5 on 7.40, GTA VI `PPSA38500` 01.003.001, FGNG 1.0.1-lsfg4-test8 and 1.0.1-lsfg4-test8-logs |
-| Reported to work by a user | firmware 8.00, GTA VI `PPSA01547` 01.003.001, FGNG test 7 |
+| Reported to work on | firmware 8.00, GTA VI `PPSA01547` 01.003.001, FGNG test 7 |
 | Sizes tested | include 1008p input and 1800p output |
 | Also worked with | [VIModLoader](https://github.com/flashierpeak/VIModLoader) and the Real Vehicles Pack |
 | Not working yet | [OpenLeonidaMenu](https://github.com/jamesst20/OpenLeonidaMenu/releases/tag/v0.8.0-menu) v0.8.0: the game crashed after a few minutes. Cause not known. |
@@ -148,7 +148,7 @@ python3 /path/to/converter/prepare_for_vi_qssr.py /path/to/libScePsmlMfsr2b.prx 
 
 ### Other firmware
 
-I tested only 7.40, on one base PS5. One user reports that it works on 8.00. The converter always makes the same file, whatever the firmware.
+I tested only 7.40, on one base PS5. Reported to work on 8.00 as well. The converter always makes the same file, whatever the firmware.
 
 Facts that may help anyone who wants to try another version:
 
