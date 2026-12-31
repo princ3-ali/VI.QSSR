@@ -89,8 +89,7 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 | Ran on | base PS5 on 7.40, GTA VI `PPSA38500` 01.003.001, FGNG 1.0.1-lsfg4-test8 and 1.0.1-lsfg4-test8-logs |
 | Reported to work on | firmware 8.00, GTA VI `PPSA01547` 01.003.001, FGNG test 7 |
 | Sizes tested | include 1008p input and 1800p output |
-| Also worked with | [VIModLoader](https://github.com/flashierpeak/VIModLoader) and the Real Vehicles Pack |
-| Not working yet | [OpenLeonidaMenu](https://github.com/jamesst20/OpenLeonidaMenu/releases/tag/v0.8.0-menu) v0.8.0: the game crashed after a few minutes. Cause not known. |
+| Also worked with | [VIModLoader](https://github.com/flashierpeak/VIModLoader) and the Real Vehicles Pack, [OpenLeonidaMenu](https://github.com/jamesst20/OpenLeonidaMenu/releases/tag/v0.8.1-menu) v0.8.1 |
 | Not tested / not supported | Leonida Enhanced Edition |
 
 ## How it runs beside FGNG
