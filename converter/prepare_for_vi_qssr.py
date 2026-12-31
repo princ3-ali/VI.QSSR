@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare your own decrypted libScePsmlMfsr2b.prx for VI.QSSR.
+"""Prepare your own libScePsmlMfsr2b.prx, decrypted or fake-signed, for VI.QSSR.
 
 Run it from the root of the extracted vivr-qssr source folder:
 
@@ -363,18 +363,54 @@ F(i_find) const u64 *std_find_8(const u64 *a, const u64 *e, u64 v) { for (; a !=
 """
 
 
+def unwrap(data):
+    """Take the plain module out of a fake-signed file. Encrypted files are refused."""
+    bad = "The signed file is damaged or cut short"
+    need(len(data) >= 0x60, bad)
+    declared, count = struct.unpack_from("<QH", data, 16)
+    at = 32 + count * 32
+    need(0 < count <= 64 and at + 64 <= len(data) and declared <= len(data), bad)
+    segments = [struct.unpack_from("<QQQQ", data, 32 + i * 32) for i in range(count)]
+    need(not any(flags & 0xA for flags, *_ in segments), "This module is encrypted, and this script cannot decrypt it")
+    need(data[at:at + 6] == b"\x7fELF\x02\x01" and struct.unpack_from("<Q", data, at + 32)[0] == 64, bad)
+    number = struct.unpack_from("<H", data, at + 56)[0]
+    head = 64 + number * 56
+    need(at + head <= len(data), bad)
+    headers = [struct.unpack_from("<IIQQQQ", data, at + 64 + i * 56) for i in range(number)]
+    size = max([head] + [h[2] + h[5] for h in headers])
+    need(size <= 1 << 26, bad)
+    out, have = bytearray(size), set()
+    out[:head] = data[at:at + head]
+    for flags, off, stored, full in segments:
+        if not flags & 0x800:
+            continue
+        index = (flags >> 20) & 0xFFF
+        need(index < number and index not in have, bad)
+        _t, _f, to, _va, _pa, filesz = headers[index]
+        need(stored == full == filesz and off + stored <= declared, bad)
+        out[to:to + filesz] = data[off:off + stored]
+        have.add(index)
+    need(all(h[0] != PT_LOAD or not h[5] or i in have for i, h in enumerate(headers)), bad)
+    versions = [h for h in headers if h[0] == PT_VERSION]
+    if versions:
+        need(len(versions) == 1 and versions[0][5] == len(data) - declared,
+             "The signed file has unexpected version records")
+        out[versions[0][2]:versions[0][2] + versions[0][5]] = data[declared:]
+    return bytes(out)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Prepare a decrypted QSSR module for VI.QSSR")
-    parser.add_argument("source", type=Path, help="your decrypted module")
+    parser.add_argument("source", type=Path, help="your module, decrypted or fake-signed")
     parser.add_argument("--out", type=Path, default=Path.home() / "Downloads" / "VI-QSSR-ready")
     parser.add_argument("--add-missing", action="store_true",
                         help="add replacements for functions firmware 7.40 lacks (experimental)")
     args = parser.parse_args()
     data = args.source.expanduser().read_bytes()
-    need(struct.unpack_from("<I", data.ljust(4, b"\0"))[0] not in SELF_MAGICS,
-         "This file is still signed. Use the decrypted one")
     print(f"Input:  {len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}")
-    elf, old = lower_versions(data)
+    signed = struct.unpack_from("<I", data.ljust(4, b"\0"))[0] in SELF_MAGICS
+    elf, old = lower_versions(unwrap(data) if signed else data)
+    need(not signed or tuple(old) != LOWERED, "This module was converted already")
     note = "same as the known build" if old == KNOWN else "different from the known build"
     print("Version fields: 0x%08x 0x%08x (%s)" % (*old, note))
     if args.add_missing:

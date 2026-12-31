@@ -7,7 +7,7 @@ Runs Sony's QSSR upscaler in GTA VI on a base PS5 with firmware **7.40**, beside
 
 ## Setup
 
-1. Convert your own **decrypted** `libScePsmlMfsr2b.prx` with the **[converter](https://princ3-ali.github.io/VI.QSSR/)**. It runs in your browser and uploads nothing.
+1. Convert your own `libScePsmlMfsr2b.prx` (decrypted or fake-signed) with the **[converter](https://princ3-ali.github.io/VI.QSSR/)**. It runs in your browser and uploads nothing.
 2. With the game closed, copy the result to `/data/VI-QSSR/libScePsmlMfsr2b.prx` on the PS5.
 3. Load FGNG and `VI.QSSR-fgng.elf` from [Releases](https://github.com/princ3-ali/VI.QSSR/releases), then start the game. Keep FGNG's **Launch Render Size** at **As shipped**.
 4. Under **Settings → Display → Upscaling**, turn on QSSR and choose your settings. Size changes need a game restart.

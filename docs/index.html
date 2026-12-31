@@ -6,7 +6,7 @@
 <!-- No request leaves this page, so a chosen file cannot either. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
 <title>QSSR module converter</title>
-<meta name="claude:search" content="A tool that converts a PS5 QSSR library module so that it loads on firmware 7.40. A person drops in their own decrypted libScePsmlMfsr2b.prx, watches five steps on a blue line, and saves the converted file. Everything runs in the browser. Also known as a PRX backport or PSML converter page.">
+<meta name="claude:search" content="A tool that converts a PS5 QSSR library module so that it loads on firmware 7.40. A person drops in their own libScePsmlMfsr2b.prx, decrypted or fake-signed, watches five steps on a blue line, and saves the converted file. Everything runs in the browser. Also known as a PRX backport or PSML converter page.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#101214,#f1f3f5);--dim:light-dark(#555c64,#a9b2bb);--line:light-dark(#0a5cff,#3f82ff);--field:#0a4fe0;--soft:light-dark(#eef1f4,#1a1f27);--good:light-dark(#007a45,#3ecb87);--bad:light-dark(#c4170f,#ff7168)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -52,8 +52,8 @@ header{padding-block:clamp(28px,5vw,56px) 24px}
 <section id="tool" class="in" aria-label="Convert a module">
   <div id="drop">
     <div>
-      <strong id="head" role="status">Drop your decrypted module here</strong>
-      <p id="note">You bring the file. It has to be decrypted, and it must come from a copy you own.</p>
+      <strong id="head" role="status">Drop your module here</strong>
+      <p id="note">You bring the file. It can be decrypted or fake-signed, and it must come from a copy you own.</p>
     </div>
     <p>Tested on firmware 7.40 only. Save your game before you try it.</p>
     <div><input type="file" id="file"><label class="pick" for="file" id="picktext">Choose file</label></div>
@@ -93,7 +93,7 @@ footer{border-top:10px solid var(--line);padding-block:24px 36px;color:var(--dim
 </style>
 <section id="guide" class="in">
   <div><h2>What you need</h2><ul>
-    <li>Your own <code>libScePsmlMfsr2b.prx</code>, already decrypted. This page does not decrypt files, and nobody here can send you one.</li>
+    <li>Your own <code>libScePsmlMfsr2b.prx</code>, decrypted or fake-signed. This page cannot open encrypted files, and nobody here can send you one.</li>
     <li>A jailbroken base PS5, not a Pro, on 7.40.</li>
     <li>VI.QSSR, and your own dumped copy of GTA VI.</li></ul></div>
   <div><h2>Where it goes</h2><ul>
@@ -207,6 +207,40 @@ const QSSR = (() => {
       const at = base + 64 + i * 56;
       return {type: v.u32(at), flags: v.u32(at + 4), off: v.u64(at + 8), va: v.u64(at + 16), size: v.u64(at + 32), mem: v.u64(at + 40)};
     });
+  }
+
+  /* A fake-signed file holds the plain module in a container. This only moves the
+     pieces back to their places. Encrypted or compressed files are refused. */
+  function unwrap(data) {
+    const bad = "The signed file is damaged or cut short.", v = view(data);
+    need(data.length >= 0x60, bad);
+    const declared = v.u64(16), count = v.u16(24), at = 32 + count * 32;
+    need(count > 0 && count <= 64 && at + 64 <= data.length && declared <= data.length, bad);
+    const segments = [];
+    for (let i = 0; i < count; i++) {
+      const a = 32 + i * 32;
+      segments.push({flags: v.u32(a), off: v.u64(a + 8), stored: v.u64(a + 16), full: v.u64(a + 24)});
+    }
+    need(!segments.some(s => s.flags & 0xa), "This module is encrypted. This page cannot decrypt it.");
+    const headers = programHeaders(data, at), headSize = 64 + headers.length * 56;
+    const size = Math.max(headSize, ...headers.map(h => h.off + h.size));
+    need(size <= 1 << 26, bad);
+    const out = new Uint8Array(size), have = new Set();
+    out.set(data.subarray(at, at + headSize));
+    for (const s of segments) {
+      if (!(s.flags & 0x800)) continue;
+      const index = (s.flags >>> 20) & 0xfff, h = headers[index];
+      need(h && !have.has(index) && s.stored === s.full && s.full === h.size && s.off + s.stored <= declared, bad);
+      out.set(data.subarray(s.off, s.off + s.stored), h.off);
+      have.add(index);
+    }
+    need(headers.every((h, i) => h.type !== LOAD || !h.size || have.has(i)), bad);
+    const versions = headers.filter(h => h.type === VERSION);
+    if (versions.length) {
+      need(versions.length === 1 && versions[0].size === data.length - declared, "The signed file has unexpected version records.");
+      out.set(data.subarray(declared), versions[0].off);
+    }
+    return out;
   }
 
   function lowerVersions(data) {
@@ -390,14 +424,16 @@ const QSSR = (() => {
     const magic = view(data).u32(0);
     if (magic === 0xeef51454 || magic === 0x1d3d154f) {
       need(hex(sha256(data)) !== TESTED, "This file is already the converted module. Copy it to the PS5 as it is.");
-      need(false, "This module is still signed, or it was converted already. Choose your decrypted module.");
     }
-    const input = hex(sha256(data)), lowered = lowerVersions(data), added = addMissing(lowered.out), file = wrap(added.out);
+    const signed = magic === 0xeef51454 || magic === 0x1d3d154f, plain = signed ? unwrap(data) : data;
+    const input = hex(sha256(data)), lowered = lowerVersions(plain);
+    need(!signed || lowered.old.some((n, i) => n !== LOWERED[i]), "This module was converted already.");
+    const added = addMissing(lowered.out), file = wrap(added.out);
     check(file);
     const output = hex(sha256(file));
     return {file, input, output, tested: output === TESTED, old: lowered.old, report: added.report, before: data.length};
   }
-  return {convert, sha256, hex, lowerVersions, addMissing, wrap, check, Refused, TESTED};
+  return {convert, sha256, hex, unwrap, lowerVersions, addMissing, wrap, check, Refused, TESTED};
 })();
 </script>
 <script>

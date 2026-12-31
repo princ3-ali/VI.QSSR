@@ -156,11 +156,19 @@ def main():
         m = module(rng)
         try:
             good.append((m, *script(m)))
+            if rng.random() < .3:                           # the same module, fake-signed
+                signed = S["place_version_records"](container(m), m)
+                assert S["unwrap"](signed) == m
+                good.append((signed, *good[-1][1:]))
         except ValueError:
             bad.append(m)
     base = good[0][0]
     for at in (0, 4, 16, 18, 32, 54):                       # not a decrypted PS5 module
         bad.append(base[:at] + bytes([base[at] ^ 1]) + base[at + 1:])
+    signed = S["place_version_records"](container(base), base)
+    for bit in (2, 8):                                      # encrypted, compressed
+        bad.append(signed[:64] + bytes([signed[64] | bit]) + signed[65:])
+    bad += [signed[:n] for n in (40, 200, 900, len(signed) // 2)]
     bad += [base[:n] for n in (0, 10, 64, 200, len(base) // 2, len(base) - 1)]
     bad += [base.replace(b"qK6Ll0jePDs", b"qK6Ll0jePDx"), good[0][1], b"\x14\x54\xf5\xee" + bytes(100), rng.randbytes(5000), base + b"x"]
     run = subprocess.run(["node", "-e", NODE, str(page)], text=True, capture_output=True,
