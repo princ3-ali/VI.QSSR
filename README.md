@@ -7,9 +7,9 @@ I made this fork to use QSSR and FGNG together on my PS5, which is on firmware 7
 The QSSR module did not load on 7.40 either, so I backported it: the [converter](#the-module-converter) makes your own copy of the module work on 7.40. It has also been reported to work on 8.00. It may or may not work on other firmware versions around that, because I could only test 7.40 myself. With some logs (`/data/VI-QSSR/payload.log`), I may be able to get it to work on other versions.
 
 > [!IMPORTANT]
-> A research project, provided as is and without support. I tested it on one console only. Save your game first. No Sony or Rockstar files are included, and none will be provided.
+> A research project, provided as is, with no guarantee of support. I tested it on one console only. Save your game first. No Sony or Rockstar files are included, and none will be provided.
 
-**On this page:** [Setup](#setup) · [Settings](#settings) · [Tested](#tested) · [How it runs beside FGNG](#how-it-runs-beside-fgng) · [The module converter](#the-module-converter) · [Results](#results) · [Build](#build) · [Credits](#credits)
+**On this page:** [Setup](#setup) · [Settings](#settings) · [Check that it works](#how-to-check-that-qssr-is-working) · [Tested](#tested) · [How it runs beside FGNG](#how-it-runs-beside-fgng) · [The module converter](#the-module-converter) · [Results](#results) · [Build](#build) · [Credits](#credits)
 
 ## Setup
 
@@ -41,6 +41,42 @@ The "untested module" warning is expected, because the converted file differs fr
 | QSSR Output | 1440p, 1800p, 2160p | on restart |
 | QSSR Sharpness | 0 to 100 | live |
 | QSSR Sharp Textures | On, Off | live |
+
+## How to check that QSSR is working
+
+1. Turn on QSSR under **Settings → Display → Upscaling** and restart the game if you changed a size.
+2. Load into the game and play for about a minute.
+3. Open `/data/VI-QSSR/payload.log`. Copy it from the PS5 with FTP and open it in any text editor, or, if you already use [ps5upload](https://github.com/phantomptr/ps5upload), view the log file there.
+
+**Look for this line:**
+
+```
+QSSR: active at 1706x960 to 2560x1440
+```
+
+It means QSSR has replaced the game's own upscaler (TAA). The first size is what the game renders, and the second is what QSSR outputs. Yours should match the sizes you chose. The line is written once per game start.
+
+**These lines should come before it:**
+
+| Line | Meaning |
+| --- | --- |
+| `Selected ... SHA-256 c70fa503...` | Your converted module is the same file I tested. It says "untested", which is expected. |
+| `FGNG is in this game. QSSR goes in after it` | FGNG and QSSR are in the game together |
+| `Display > Upscaling ready (behind FGNG)` | The QSSR settings were added to the menu |
+
+**If QSSR is not working, you may see:**
+
+| Line | Meaning |
+| --- | --- |
+| `rc 80020063` | The console refused the module. Check that you copied the converted file, not the original. |
+| `QSSR unavailable. GTA VI kept TAA.` | QSSR did not start. The lines above it usually show why. |
+| `set FGNG's Launch Render Size to As shipped` | Change that setting in FGNG, then restart the game |
+| `FGNG is loaded but not in this game` | FGNG did not start in this game |
+| No `active at` line and no error | QSSR is probably switched off, or you were not in the game long enough |
+
+**Check by eye:** switch QSSR off and on in the menu while standing still. The picture should change slightly.
+
+**Still not working?** [Open an issue](https://github.com/princ3-ali/VI.QSSR/issues) and share your full `payload.log`, along with your firmware version, game version and FGNG version, and I'll try to help. Copy the log before you load VI.QSSR again, because each load starts a new one. The previous one is kept as `payload.log.1`. Please don't share the module or any game files.
 
 ## Tested
 
