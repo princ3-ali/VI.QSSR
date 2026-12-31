@@ -10,8 +10,6 @@
 | QSSR Sharpness | 0 to 100 | live |
 | QSSR Sharp Textures | On, Off | live |
 
-1008p input and 1800p output have not been tested on a console.
-
 VI.QSSR saves settings and `payload.log` in `/data/VI-QSSR/`.
 
 ## Build
