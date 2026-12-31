@@ -1,0 +1,48 @@
+# fgng14, 1080p to 1440p. GPU memory samples with QSSR on, then off, then on again. Times are seconds since the first line shown.
+     0.000 Display > Upscaling ready (behind FGNG)
+     7.144 QSSR: 11 frames drawn, 11 new. TAA bypassed 11, kept 0, rejected 0, phase 14
+     7.201 QSSR: active at 1920x1080 to 2560x1440
+     8.161 QSSR: 42 frames drawn, 31 new. TAA bypassed 42, kept 0, rejected 0, phase 14
+     9.171 QSSR: 71 frames drawn, 29 new. TAA bypassed 71, kept 0, rejected 0, phase 14
+    10.181 QSSR: 98 frames drawn, 27 new. TAA bypassed 98, kept 0, rejected 0, phase 14
+    11.191 QSSR: 124 frames drawn, 26 new. TAA bypassed 124, kept 0, rejected 0, phase 14
+    12.196 QSSR: 151 frames drawn, 27 new. TAA bypassed 151, kept 0, rejected 0, phase 14
+    13.206 QSSR: 178 frames drawn, 27 new. TAA bypassed 178, kept 0, rejected 0, phase 14
+    14.215 QSSR: 205 frames drawn, 27 new. TAA bypassed 205, kept 0, rejected 0, phase 14
+    15.226 QSSR: 216 frames drawn, 11 new. TAA bypassed 216, kept 0, rejected 0, phase 14
+    16.237 QSSR: 216 frames drawn, 0 new. TAA bypassed 216, kept 0, rejected 0, phase 14
+    17.246 QSSR: 239 frames drawn, 23 new. TAA bypassed 239, kept 0, rejected 0, phase 14
+    18.257 QSSR: 269 frames drawn, 30 new. TAA bypassed 269, kept 0, rejected 0, phase 14
+    19.267 QSSR: 299 frames drawn, 30 new. TAA bypassed 299, kept 0, rejected 0, phase 14
+    20.278 QSSR: 328 frames drawn, 29 new. TAA bypassed 328, kept 0, rejected 0, phase 14
+    21.287 QSSR: 358 frames drawn, 30 new. TAA bypassed 358, kept 0, rejected 0, phase 14
+    22.298 QSSR: 386 frames drawn, 28 new. TAA bypassed 386, kept 0, rejected 0, phase 14
+    23.307 QSSR: 414 frames drawn, 28 new. TAA bypassed 414, kept 0, rejected 0, phase 14
+    24.318 QSSR: 442 frames drawn, 28 new. TAA bypassed 442, kept 0, rejected 0, phase 14
+    25.327 QSSR: 470 frames drawn, 28 new. TAA bypassed 470, kept 0, rejected 0, phase 14
+    26.337 QSSR: 499 frames drawn, 29 new. TAA bypassed 499, kept 0, rejected 0, phase 14
+    26.339 QSSR: memory, block 2ef800000 is at f800000000 in the game, its handle 4b20460 in it. 64 of 64 places are where they should be
+    26.344 QSSR: GPU proof, reading its memory with QSSR on
+    30.389 QSSR: GPU proof, QSSR on: 62 of 64 places changed, 62 in use, 63 different, 58 frames
+    30.390 QSSR: GPU proof, its memory changes while it draws. Switch QSSR off to compare
+    30.394 NOTE VI.QSSR: QSSR GPU proof: half done. Now switch QSSR off in Settings > Display and play for 30 seconds.
+    32.425 QSSR: GPU proof, QSSR on: 62 of 64 places changed, 62 in use, 63 different, 61 frames
+    34.448 QSSR: GPU proof, QSSR on: 62 of 64 places changed, 62 in use, 63 different, 60 frames
+    36.470 QSSR: GPU proof, QSSR on: 62 of 64 places changed, 62 in use, 63 different, 59 frames
+    38.495 QSSR: GPU proof, QSSR on: 62 of 64 places changed, 62 in use, 63 different, 36 frames
+    40.515 QSSR: GPU proof, QSSR on: 62 of 64 places changed, 62 in use, 63 different, 26 frames
+    42.539 QSSR: GPU proof, QSSR on: 61 of 64 places changed, 62 in use, 63 different, 59 frames
+    44.560 QSSR: GPU proof, QSSR on: 61 of 64 places changed, 62 in use, 63 different, 59 frames
+    45.410 QSSR: base renderer, switched to TAA, rebuild count 1
+    46.419 QSSR: GPU proof, reading its memory with QSSR off
+    50.460 QSSR: GPU proof, QSSR off: 0 of 64 places changed, 62 in use, 63 different, 0 frames
+    50.462 QSSR: GPU proof complete: its memory changes with QSSR on and rests with QSSR off
+    50.466 NOTE VI.QSSR: QSSR GPU proof passed. See payload.log.
+    52.490 QSSR: GPU proof, QSSR off: 0 of 64 places changed, 62 in use, 63 different, 0 frames
+    54.512 QSSR: GPU proof, QSSR off: 0 of 64 places changed, 62 in use, 63 different, 0 frames
+    56.534 QSSR: GPU proof, QSSR off: 0 of 64 places changed, 62 in use, 63 different, 0 frames
+    58.555 QSSR: GPU proof, QSSR off: 0 of 64 places changed, 62 in use, 63 different, 0 frames
+    60.576 QSSR: GPU proof, QSSR off: 0 of 64 places changed, 62 in use, 63 different, 0 frames
+    62.597 QSSR: GPU proof, QSSR off: 0 of 64 places changed, 62 in use, 63 different, 0 frames
+    64.620 QSSR: GPU proof, QSSR off: 0 of 64 places changed, 62 in use, 63 different, 0 frames
+    66.642 QSSR: GPU proof, QSSR off: 0 of 64 places changed, 62 in use, 63 different, 0 frames

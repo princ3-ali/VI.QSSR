@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- No request leaves this page, so a chosen file cannot either. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>QSSR module converter</title>
+<meta name="claude:search" content="A tool that converts a PS5 QSSR library module so that it loads on firmware 7.40. A person drops in their own decrypted libScePsmlMfsr2b.prx, watches five steps on a blue line, and saves the converted file. Everything runs in the browser. Also known as a PRX backport or PSML converter page.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#101214,#f1f3f5);--dim:light-dark(#555c64,#a9b2bb);--line:light-dark(#0a5cff,#3f82ff);--field:#0a4fe0;--soft:light-dark(#eef1f4,#1a1f27);--good:light-dark(#007a45,#3ecb87);--bad:light-dark(#c4170f,#ff7168)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.in{max-width:1080px;margin:auto;padding-inline:max(16px,4vw)}
+h1{font-size:clamp(32px,6vw,50px);line-height:1.05;font-weight:800;letter-spacing:-.02em;margin:0 0 12px}
+h2{font-size:24px;line-height:1.2;font-weight:800;margin:0 0 12px}
+p{margin:0 0 12px;max-width:66ch}a{color:var(--line)}code{overflow-wrap:anywhere;font-size:.93em}
+button,.pick{font-family:inherit;font-size:16px;font-weight:700;line-height:1.2;min-height:48px;padding:14px 22px;border:0;border-radius:6px;cursor:pointer}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding-block:clamp(28px,5vw,56px) 24px}
+#tool{display:grid;grid-template-columns:1.15fr 1fr;gap:clamp(24px,5vw,64px);padding-bottom:clamp(28px,5vw,56px)}
+#drop{background:var(--field);color:#fff;border-radius:10px;padding:clamp(20px,4vw,36px);display:flex;flex-direction:column;justify-content:space-between;gap:24px;min-height:340px;outline:0 dashed #fff;outline-offset:-12px}
+#drop.over{outline-width:3px}
+#drop strong{display:block;font-size:clamp(24px,3.4vw,32px);line-height:1.12;font-weight:800;margin-bottom:10px;overflow-wrap:anywhere}
+#drop p{margin:0}
+#file{position:absolute;width:1px;height:1px;opacity:0}
+.pick{display:inline-block;background:#fff;color:#0b2f80}
+#file:focus-visible+.pick{outline:3px solid #fff;outline-offset:3px}
+#steps{list-style:none;margin:0;padding:6px 0;align-self:center}
+#steps li{position:relative;padding:0 0 26px 46px}
+#steps li::before{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:var(--bg);border:5px solid var(--line);z-index:1}
+#steps li::after{content:"";position:absolute;left:9px;top:10px;bottom:-10px;width:10px;background:var(--line)}
+#steps li:last-child{padding-bottom:0}#steps li:last-child::after{display:none}
+#steps li.done::before{background:var(--line)}
+#steps li.bad::before{border-color:var(--bad);background:var(--bad)}
+#steps b{display:block;line-height:1.3}#steps span{color:var(--dim);font-size:15px}
+#steps li.bad b{color:var(--bad)}
+@media(max-width:680px){#tool{grid-template-columns:minmax(0,1fr)}#drop{min-height:270px}}
+</style>
+<main>
+<header class="in">
+  <h1>QSSR module converter</h1>
+  <p>Makes your own copy of <code>libScePsmlMfsr2b.prx</code> load on PS5 firmware 7.40. The file stays on your device: this page does the work in your browser and sends nothing.</p>
+</header>
+<section id="tool" class="in" aria-label="Convert a module">
+  <div id="drop">
+    <div>
+      <strong id="head" role="status">Drop your decrypted module here</strong>
+      <p id="note">You bring the file. It has to be decrypted, and it must come from a copy you own.</p>
+    </div>
+    <p>Tested on firmware 7.40 only. Save your game before you try it.</p>
+    <div><input type="file" id="file"><label class="pick" for="file" id="picktext">Choose file</label></div>
+  </div>
+  <ol id="steps">
+    <li><b>Read the module</b><span>Checks that it is the QSSR library</span></li>
+    <li><b>Lower the version stamp</b><span>Older firmware refuses newer modules</span></li>
+    <li><b>Add the missing functions</b><span>Small replacements, built into the module</span></li>
+    <li><b>Pack it for the console</b><span>The container that jailbroken consoles load</span></li>
+    <li><b>Check the result</b><span>The same checks VI.QSSR makes</span></li>
+  </ol>
+</section>
+
+<style>
+#result{background:var(--soft);padding-block:clamp(28px,4vw,48px)}
+#verdict{font-size:clamp(22px,3vw,28px);font-weight:800;line-height:1.2;margin-bottom:8px}
+#save{background:var(--field);color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:18px 0 22px}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 18px;margin:0 0 22px}
+dt{color:var(--dim)}dd{margin:0;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px 14px 8px 0;border-top:1px solid color-mix(in srgb,var(--ink) 18%,transparent);vertical-align:top}
+th{font-size:14px;color:var(--dim);font-weight:600;border:0}td:first-child{overflow-wrap:anywhere}td:last-child,th:last-child{text-align:right;padding-right:0}
+@media(max-width:600px){dl{grid-template-columns:minmax(0,1fr);gap:0}dd{margin-bottom:10px}table{font-size:14px}}
+</style>
+<section id="result" hidden aria-label="Result"><div class="in">
+  <p id="verdict"></p><p id="meaning"></p>
+  <div class="row"><button id="save" type="button">Save the converted module</button><span id="saved" role="status"></span></div>
+  <dl><dt>Your file, SHA-256</dt><dd id="insum"></dd><dt>Converted, SHA-256</dt><dd id="outsum"></dd><dt>Version stamp</dt><dd id="stamp"></dd></dl>
+  <table><thead><tr><th>Function</th><th>What was done</th><th>Places used</th></tr></thead><tbody id="rows"></tbody></table>
+</div></section>
+
+<style>
+#guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,4vw,48px);padding-block:clamp(32px,5vw,60px)}
+#guide ul{margin:0;padding-left:1.1em}#guide li{margin-bottom:9px}
+@media(max-width:820px){#guide{grid-template-columns:minmax(0,1fr)}}
+footer{border-top:10px solid var(--line);padding-block:24px 36px;color:var(--dim);font-size:15px}
+</style>
+<section id="guide" class="in">
+  <div><h2>What you need</h2><ul>
+    <li>Your own <code>libScePsmlMfsr2b.prx</code>, already decrypted. This page does not decrypt files, and nobody here can send you one.</li>
+    <li>A jailbroken base PS5, not a Pro, on 7.40.</li>
+    <li>VI.QSSR, and your own dumped copy of GTA VI.</li></ul></div>
+  <div><h2>Where it goes</h2><ul>
+    <li>Close the game.</li>
+    <li>Copy the converted file to <code>/data/VI-QSSR/libScePsmlMfsr2b.prx</code> on the PS5.</li>
+    <li>Load VI.QSSR, then start the game.</li>
+    <li>VI.QSSR says "untested module". That is expected, because the file no longer matches the original.</li></ul></div>
+  <div><h2>Know the limits</h2><ul>
+    <li>Tested on one base PS5 with 7.40, in GTA VI 01.003.001. Nothing else has been tested.</li>
+    <li>Save your game first. A crash is possible.</li>
+    <li>The memory clear replacement handles one repeated value. That covers what QSSR recorded in the tests.</li>
+    <li>Don't share the converted file. It still holds Sony's code.</li></ul></div>
+</section>
+</main>
+<footer><div class="in">Free software under GPL-3.0-or-later. The packing step follows ps5-native-app-boilerplate by BlackBearReloaded, as used in vivr-qssr. Not made or approved by Sony or Rockstar Games. <a href="https://github.com/princ3-ali/VI.QSSR">Source and results</a></div></footer>
+
+<script id="core">
+"use strict";
+/* Browser version of converter/prepare_for_vi_qssr.py --add-missing. The container
+   follows self_container.cpp of ps5-native-app-boilerplate, Copyright (C) 2026
+   BlackBearReloaded, as shipped in vivr-qssr. SPDX-License-Identifier: GPL-3.0-or-later */
+const QSSR = (() => {
+  const LOAD = 1, DYNAMIC = 2, DYNLIBDATA = 0x61000002, VERSION = 0x6fffff01;
+  const LOWERED = [0x08050001, 0x02000009];
+  const EXPORTS = ["qK6Ll0jePDs", "P8Nv6GNg6Ik", "xzuzGRZyEtc", "gSu+8EdfrVI",
+                   "+f2lu7RLR8w", "TYJO30eBgDU", "SRRwSchoJ8Q", "PZazHznDmRk"];
+  const TESTED = "c70fa5037452c17a2f2b56e81e338f04438fff7c3ee96d3e27d8aac03c0ddf11";
+  /* Compiled from converter/shim.c */
+  const SHIM = Uint8Array.from("4885ff7403c6070031c0c3ccccccccccb80c006c8a4885ff74150fb64f01c1e10881f90037000075064889770831c0c3b80c006c8a4885ff74320fb64f01c1e10881f9003700007523b8fff0ffbf234704400fb6ce89cac1e21ec1e10709d181e1000f004009c1894f0431c0c3ccccccb80c006c8a4885ff74290fb64f01c1e10881f900370000751ab8fff0ffff2347044080e60f400fb6cec1e10809c1894f0431c0c3ccccccccccccccccccccccccb80c006c8a4885ff74290fb64f01c1e10881f900370000751ab8fffffff92347044080e603400fb6cec1e11909c1894f0431c0c3cccccccccccccccccccccccc0fb6465b4885c07423488b4e1831d2813cd1c2010000750c8b74d10483e60f83fe02740c48ffc24839d075e331c0eb05b808000000890731c0c3cccccccccccc5541574156415541545350488b47104885c90f84f1000000448b02443942040f85e4000000443942080f85da0000004439420c0f85d00000004889cb4989f44989fe488b4f1840b50141b900feff034989c744894424044c39cb41bd00feff034c0f42eb4889ca4829c24883fa1b7f3c498b46204885c00f848f000000418b763083c607498b56284c89f7ffd041b900feff03448b442404498b4610498b4e184889ca4829c24883fa1c7c60488d501c40f6c5014c0f45f831f64c39eb400f95c6c1e61f81c6000030c04b8d3c2c49895610c700005005c089700444894008c7400c000000004489601049c1ec2031ed44896014448968184889d04989fc4c29eb0f8550ffffffeb034989c74c89f84883c4085b415c415d415e415f5dc3cccc31c04839f7740d8b0f39c10f47c14883c704ebeec3cccccccccccccccccccccc4889f84839f77411483910740c4883c0084839f075f24889f0c3".match(/../g), h => parseInt(h, 16));
+  const SHIM_AT = {
+    "BfBDZGbti7A": ["sceAgcGetIsTrinityMode", 0],
+    "6nths4DHNrs": ["sceAgcCbMemsetExclusive", 304],
+    "fPSCdQxgpSw": ["sceAgcWriteDataPatchSetAddressOrOffset", 16],
+    "d4NZIlguzv0": ["sceAgcAsyncWriteDataPatchSetAddressOrOffset", 16],
+    "tmy-+rBpspY": ["sceAgcWriteDataPatchSetDst", 48],
+    "EJBA4dbmvfg": ["sceAgcAsyncWriteDataPatchSetDst", 112],
+    "eAy8eGNsCuU": ["sceAgcWriteDataPatchSetCachePolicy", 176],
+    "y5K5tPktiL8": ["sceAgcAsyncWriteDataPatchSetCachePolicy", 176],
+    "ICkECTBxrMw": ["sceAgcGetGsPrimPayload", 240],
+    "fxmF53LHALE": ["__std_max_4u", 592],
+    "3sssb+7Wn9M": ["__std_find_trivial_8", 624],
+  };
+  const RENAME = {
+    "dbOlWdppb4o": ["sceAgcCreateInterpolantMapping_10000", "pdEV7bI6COI"],
+    "vieBRwlh1Lw": ["sceAgcUpdateInterpolantMapping_10000", "SbuY2jN+axQ"],
+  };
+
+  class Refused extends Error {}
+  const need = (ok, message) => { if (!ok) throw new Refused(message); };
+  const align = (n, to) => Math.ceil(n / to) * to;
+  const view = b => {
+    const d = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const guard = f => (...a) => { try { return f(...a); } catch (e) {
+      if (e instanceof RangeError) throw new Refused("The file is damaged or cut short."); throw e; } };
+    return {
+      u16: guard(a => d.getUint16(a, true)), u32: guard(a => d.getUint32(a, true)), i32: guard(a => d.getInt32(a, true)),
+      u64: guard(a => d.getUint32(a + 4, true) * 2 ** 32 + d.getUint32(a, true)),
+      set16: guard((a, v) => d.setUint16(a, v, true)), set32: guard((a, v) => d.setUint32(a, v, true)),
+      seti32: guard((a, v) => d.setInt32(a, v, true)),
+      set64: guard((a, v) => { d.setUint32(a, v % 2 ** 32, true); d.setUint32(a + 4, Math.floor(v / 2 ** 32), true); }),
+    };
+  };
+  const text = (b, a, n) => String.fromCharCode(...b.subarray(a, a + n));
+  const find = (b, bytes, from = 0) => {
+    for (let i = b.indexOf(bytes[0], from); i >= 0; i = b.indexOf(bytes[0], i + 1))
+      if (bytes.every((v, k) => b[i + k] === v)) return i;
+    return -1;
+  };
+
+  const K = [], H0 = [];
+  for (let n = 2; K.length < 64; n++) {
+    let prime = true;
+    for (let k = 2; k * k <= n; k++) if (n % k === 0) prime = false;
+    if (!prime) continue;
+    const part = x => ((x - Math.floor(x)) * 2 ** 32) >>> 0;
+    if (H0.length < 8) H0.push(part(Math.sqrt(n)));
+    K.push(part(Math.cbrt(n)));
+  }
+  function sha256(data) {
+    const size = align(data.length + 9, 64), m = new Uint8Array(size), d = new DataView(m.buffer);
+    m.set(data); m[data.length] = 0x80;
+    d.setUint32(size - 8, Math.floor(data.length / 2 ** 29)); d.setUint32(size - 4, (data.length * 8) >>> 0);
+    const h = Uint32Array.from(H0), w = new Uint32Array(64), r = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let o = 0; o < size; o += 64) {
+      for (let i = 0; i < 16; i++) w[i] = d.getUint32(o + i * 4);
+      for (let i = 16; i < 64; i++) {
+        const a = w[i - 15], b = w[i - 2];
+        w[i] = w[i - 16] + (r(a, 7) ^ r(a, 18) ^ (a >>> 3)) + w[i - 7] + (r(b, 17) ^ r(b, 19) ^ (b >>> 10));
+      }
+      let [a, b, c, e4, e, f, g, x] = h;
+      for (let i = 0; i < 64; i++) {
+        const t1 = (x + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+        const t2 = ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+        x = g; g = f; f = e; e = (e4 + t1) | 0; e4 = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      [a, b, c, e4, e, f, g, x].forEach((v, i) => { h[i] += v; });
+    }
+    const out = new Uint8Array(32), od = new DataView(out.buffer);
+    h.forEach((v, i) => od.setUint32(i * 4, v));
+    return out;
+  }
+  const hex = b => Array.from(b, v => v.toString(16).padStart(2, "0")).join("");
+
+  function programHeaders(b, base = 0) {
+    const v = view(b);
+    need(text(b, base, 6) === "\x7fELF\x02\x01", "This is not a decrypted PS5 module.");
+    need(v.u16(base + 16) === 0xfe18 && v.u16(base + 18) === 62, "This is a program file, but not a PS5 PRX module.");
+    const count = v.u16(base + 56);
+    need(v.u64(base + 32) === 64 && v.u16(base + 54) === 56 && count > 0 && count <= 64, "The module has an unexpected header layout.");
+    return Array.from({length: count}, (_, i) => {
+      const at = base + 64 + i * 56;
+      return {type: v.u32(at), flags: v.u32(at + 4), off: v.u64(at + 8), va: v.u64(at + 16), size: v.u64(at + 32), mem: v.u64(at + 40)};
+    });
+  }
+
+  function lowerVersions(data) {
+    const headers = programHeaders(data);
+    for (const h of headers) need(!h.size || h.off + h.size <= data.length, "The file is damaged or cut short.");
+    const lacking = EXPORTS.filter(n => find(data, [...n].map(c => c.charCodeAt(0))) < 0);
+    need(!lacking.length, "This is not the QSSR module: it lacks functions that VI.QSSR needs.");
+    const tables = headers.filter(h => h.type === DYNLIBDATA && h.size >= 24);
+    need(tables.length === 1, "The module's version fields were not found.");
+    const at = tables[0].off + 16, v = view(data), old = [v.u32(at), v.u32(at + 4)];
+    if (old[0] !== LOWERED[0] || old[1] !== LOWERED[1])
+      need(old.every(n => (n >>> 16) >= 0x100 && (n >>> 16) <= 0x1fff), "The module's version fields have unexpected values.");
+    const out = data.slice(), w = view(out);
+    w.set32(at, LOWERED[0]); w.set32(at + 4, LOWERED[1]);
+    return {out, old};
+  }
+
+  function addMissing(data) {
+    const headers = programHeaders(data), v = view(data);
+    const execs = headers.map((h, i) => i).filter(i => headers[i].type === LOAD && headers[i].flags & 1);
+    need(execs.length === 1, "The module does not have exactly one code segment.");
+    const ci = execs[0], code = headers[ci];
+    need(code.mem === code.size, "The code segment has an unexpected size.");
+    const at = va => {
+      const h = headers.find(h => h.type === LOAD && h.size && h.va <= va && va < h.va + h.size);
+      need(h, "A table points outside the file.");
+      return h.off + va - h.va;
+    };
+    const dyn = headers.find(h => h.type === DYNAMIC), tags = new Map();
+    need(dyn, "The module has no dynamic table.");
+    for (let i = 0; i < Math.floor(dyn.size / 16); i++) {
+      const tag = v.u64(dyn.off + i * 16);
+      if (!tag) break;
+      if (!tags.has(tag)) tags.set(tag, v.u64(dyn.off + i * 16 + 8));
+    }
+    const tag = (...names) => { const n = names.find(n => tags.has(n)); return n === undefined ? 0 : tags.get(n); };
+    const strings = at(tag(5, 0x61000035)), symbols = at(tag(6, 0x61000039));
+    const tables = [[tag(23, 0x61000029), tag(2, 0x6100002d)], [tag(7, 0x6100002f), tag(8, 0x61000031)]];
+    const wanted = new Map(), nameAt = new Map();
+    for (let i = 0; i < Math.floor(tag(0x6100003f) / 24); i++) {
+      const name = v.u32(symbols + i * 24), section = v.u16(symbols + i * 24 + 6);
+      const full = text(data, strings + name, 12), nid = full.slice(0, 11);
+      if (!section && full[11] === "#" && (nid in SHIM_AT || nid in RENAME)) { wanted.set(i, nid); nameAt.set(nid, strings + name); }
+    }
+    need(wanted.size, "This module does not use any of the functions that older firmware lacks. It may be converted already.");
+
+    const end = code.va + code.size, shimVa = align(end, 16), grow = shimVa - end + SHIM.length;
+    const room = Math.min(align(end, 0x4000), ...headers.filter(h => h.type === LOAD && h.va >= end).map(h => h.va)) - end;
+    need(grow <= room, `There is no space for the replacements: ${grow} bytes needed, ${room} free.`);
+
+    let out = data.slice(), w = view(out);
+    const code_ = data.subarray(code.off, code.off + code.size), cv = view(code_);
+    const slots = new Map(), pointers = new Map(), stubs = new Map(), direct = new Map();
+    const more = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+    for (const [table, size] of tables) for (let i = 0; i < (table ? Math.floor(size / 24) : 0); i++) {
+      const entry = at(table) + i * 24, nid = wanted.get(v.u32(entry + 12)), kind = v.u32(entry + 8);
+      if (!nid) continue;
+      if (kind === 7) slots.set(v.u64(entry), nid);
+      else {
+        need(kind === 1 || kind === 6, "The module has an unexpected kind of reference.");
+        more(pointers, nid);
+        if (nid in SHIM_AT) {
+          need(kind === 6 || !(v.u32(entry + 16) || v.u32(entry + 20)), "The module has an unexpected kind of reference.");
+          w.set64(entry + 8, 8); w.set64(entry + 16, shimVa + SHIM_AT[nid][1]);
+        }
+      }
+    }
+    for (const [second, near] of [[0x25, 0xe9], [0x15, 0xe8]])       /* jmp [slot], call [slot] */
+      for (let i = find(code_, [0xff, second]); i >= 0; i = find(code_, [0xff, second], i + 1)) {
+        if (i + 6 > code_.length) continue;
+        const nid = slots.get(code.va + i + 6 + cv.i32(i + 2));
+        if (!nid) continue;
+        if (second === 0x25) stubs.set(code.va + i, nid); else more(direct, nid);
+        if (nid in SHIM_AT) {
+          out[code.off + i] = near; out[code.off + i + 5] = 0x90;
+          w.seti32(code.off + i + 1, shimVa + SHIM_AT[nid][1] - (code.va + i + 5));
+        }
+      }
+    const reached = new Set([...stubs.values(), ...direct.keys()]);
+    need([...slots.values()].every(n => reached.has(n)), "The place where a missing function is called was not found.");
+    const calls = new Map(direct);
+    for (let i = 0; i < code_.length - 4; i++) if (code_[i] === 0xe8 || code_[i] === 0xe9) {
+      const nid = stubs.get(code.va + i + 5 + cv.i32(i + 1));
+      if (nid) more(calls, nid);
+    }
+    const report = [...new Set(wanted.values())].map(nid => {
+      const renamed = nid in RENAME, [name, older] = renamed ? RENAME[nid] : SHIM_AT[nid];
+      if (renamed) for (let k = 0; k < 11; k++) out[nameAt.get(nid) + k] = older.charCodeAt(k);
+      return {nid, name, renamed, uses: (calls.get(nid) || 0) + (pointers.get(nid) || 0)};
+    }).sort((a, b) => a.renamed - b.renamed || (a.name < b.name ? -1 : 1));
+
+    const fileEnd = code.off + code.size, after = headers.filter(h => h.size && h.off >= fileEnd).map(h => h.off);
+    const cut = after.length ? Math.min(...after) : Infinity;
+    if (cut < fileEnd + grow) {                                      /* the next segment follows too closely */
+      const wide = new Uint8Array(out.length + 0x4000);
+      wide.set(out.subarray(0, cut)); wide.set(out.subarray(cut), cut + 0x4000);
+      out = wide; w = view(out);
+      headers.forEach((h, i) => { if (h.off >= cut) w.set64(64 + i * 56 + 8, h.off + 0x4000); });
+      w.set64(40, 0); w.set16(58, 0); w.set16(60, 0); w.set16(62, 0);
+    }
+    if (out.length < fileEnd + grow) { const longer = new Uint8Array(fileEnd + grow); longer.set(out); out = longer; w = view(out); }
+    out.fill(0xcc, fileEnd, fileEnd + shimVa - end);
+    out.set(SHIM, fileEnd + shimVa - end);
+    w.set64(64 + ci * 56 + 32, code.size + grow); w.set64(64 + ci * 56 + 40, code.size + grow);
+    return {out, report};
+  }
+
+  /* The unencrypted container that jailbroken consoles load, without a signature. */
+  function wrap(elf) {
+    const headers = programHeaders(elf), ev = view(elf);
+    need(elf[7] === 9, "The module has an unexpected header.");
+    const kept = headers.map((h, index) => ({...h, index})).filter(h => h.size &&
+      [LOAD, 0x61000000, 0x61000010, 0x6fffff00].includes(h.type));
+    need(headers.every(h => h.size || h.type !== LOAD || !h.flags), "The module has an unexpected empty segment.");
+    need(kept.length, "The module has no content.");
+    const n = kept.length * 2, table = 0x20 + n * 0x20, headSize = 0x40 + headers.length * 0x38;
+    const extended = align(table + headSize, 16), headerSize = extended + 0x40 + 0x30, metaSize = n * 0x50 + 0x50 + 0x200;
+    let cursor = headerSize + metaSize;
+    const place = kept.map(h => {
+      const digest = Math.ceil(h.size / 0x4000) * 0x20, p = {digest, digestAt: cursor, dataAt: cursor + digest};
+      cursor = align(p.dataAt + h.size, 16);
+      return p;
+    });
+    const declared = cursor, last = kept.length - 1, contentEnd = place[last].dataAt + kept[last].size;
+    const versions = headers.filter(h => h.type === VERSION);
+    need(versions.length <= 1, "The module has unexpected version records.");
+    const records = versions.length ? elf.subarray(versions[0].off, versions[0].off + versions[0].size) : new Uint8Array(0);
+
+    /* What a loader rebuilds from the container has to be this module. */
+    const rebuilt = new Uint8Array(Math.max(headSize, ...headers.map(h => h.off + h.size)));
+    for (const h of kept) rebuilt.set(elf.subarray(h.off, h.off + h.size), h.off);
+    if (records.length) rebuilt.set(records, versions[0].off);
+    rebuilt.set(elf.subarray(0, headSize));
+    need(rebuilt.length === elf.length && rebuilt.every((b, i) => b === elf[i]), "The module holds data outside its segments.");
+
+    /* VI.QSSR wants the version records to start exactly at the declared size. */
+    const out = new Uint8Array(declared + records.length), w = view(out);
+    w.set32(0, 0xeef51454); out.set([0, 1, 1, 0x12], 4); w.set32(8, 0x101);
+    w.set16(12, headerSize); w.set16(14, metaSize); w.set64(16, declared); w.set16(24, n); w.set16(26, 0x22);
+    kept.forEach((h, i) => {
+      const p = place[i], a = 0x20 + i * 0x40;
+      [(i * 2 + 1) * 0x100000 + 0x10004, p.digestAt, p.digest, p.digest,
+       h.index * 0x100000 + 0x2804, p.dataAt, h.size, h.size].forEach((x, k) => w.set64(a + k * 8, x));
+      out.set(elf.subarray(h.off, h.off + h.size), p.dataAt);
+    });
+    out.set(elf.subarray(0, headSize), table);
+    w.set32(extended, 2); w.set32(extended + 4, 0x31000000); w.set64(extended + 8, 1);
+    out.set(sha256(rebuilt), extended + 0x20);
+    w.set64(extended + 0x40, 3);
+    w.set32(headerSize + n * 0x50 + 0x30, 0x10000);
+    out.set(records, declared);
+    need(contentEnd <= declared && ev.u32(0) === 0x464c457f, "The container could not be made.");
+    return out;
+  }
+
+  /* The checks of VI.QSSR's src/qssr/prx.h */
+  function check(b) {
+    const v = view(b), size = v.u64(16), count = v.u16(24);
+    need(size <= b.length && count > 0 && count <= 64, "The result failed its check: container header.");
+    const headers = programHeaders(b, 32 + count * 32);
+    const dyn = headers.filter(h => h.type === DYNAMIC).pop(), code = headers.findLastIndex(h => h.type === LOAD && h.flags & 1);
+    need(dyn && code >= 0 && dyn.size && dyn.size % 16 === 0, "The result failed its check: segments.");
+    need(headers.every(h => h.type !== VERSION || h.size === b.length - size), "The result failed its check: version records.");
+    let hasCode = false, hasMeta = false;
+    for (let i = 0; i < count; i++) {
+      const a = 32 + i * 32, flags = v.u32(a), off = v.u64(a + 8), stored = v.u64(a + 16), full = v.u64(a + 24);
+      need(off + stored <= size, "The result failed its check: segment range.");
+      const index = (flags >>> 20) & 0xfff, h = headers[index];
+      if (!(flags & 0x800) || !h) continue;
+      if (index === code && stored && full === h.size) hasCode = true;
+      if (!hasMeta && h.type === LOAD && h.va <= dyn.va && dyn.va + dyn.size <= h.va + h.size) {
+        need(stored === full && full === h.size && h.size <= 1 << 20, "The result failed its check: metadata.");
+        hasMeta = true;
+      }
+    }
+    need(hasCode && hasMeta, "The result failed its check: code or metadata.");
+  }
+
+  function convert(data) {
+    need(data.length >= 64, "This file is too small to be the module.");
+    const magic = view(data).u32(0);
+    if (magic === 0xeef51454 || magic === 0x1d3d154f) {
+      need(hex(sha256(data)) !== TESTED, "This file is already the converted module. Copy it to the PS5 as it is.");
+      need(false, "This module is still signed, or it was converted already. Choose your decrypted module.");
+    }
+    const input = hex(sha256(data)), lowered = lowerVersions(data), added = addMissing(lowered.out), file = wrap(added.out);
+    check(file);
+    const output = hex(sha256(file));
+    return {file, input, output, tested: output === TESTED, old: lowered.old, report: added.report, before: data.length};
+  }
+  return {convert, sha256, hex, lowerVersions, addMissing, wrap, check, Refused, TESTED};
+})();
+</script>
+<script>
+{
+  const $ = id => document.getElementById(id), steps = [...document.querySelectorAll("#steps li")];
+  let result = null, turn = 0;
+  const mark = (n, bad) => steps.forEach((li, i) => { li.className = i < n ? "done" : bad && i === n ? "bad" : ""; });
+  const say = (head, note) => { $("head").textContent = head; $("note").textContent = note; };
+
+  function show(name, r) {
+    say("Converted", name);
+    $("picktext").textContent = "Choose another file";
+    $("verdict").textContent = r.tested ? "Identical to the module tested on 7.40" : "Converted, but not a version that was tested";
+    $("verdict").style.color = r.tested ? "var(--good)" : "";
+    $("meaning").textContent = r.tested ? "Every byte matches the file that ran QSSR in GTA VI on a real console."
+      : "The result passed every check here. Your module differs from the one that ran on a console, so whether it works is not known.";
+    $("insum").textContent = r.input;
+    $("outsum").textContent = r.output;
+    $("stamp").textContent = r.old.map(n => "0x" + n.toString(16).padStart(8, "0")).join(" ") + " lowered to 0x08050001 0x02000009";
+    $("rows").replaceChildren(...r.report.map(f => {
+      const tr = document.createElement("tr");
+      for (const t of [f.name, f.renamed ? "Points to the older version" : "Replacement added", f.uses])
+        tr.append(Object.assign(document.createElement("td"), {textContent: t}));
+      return tr;
+    }));
+    $("saved").textContent = "";
+    $("result").hidden = false;
+  }
+
+  async function take(file) {
+    if (!file) return;
+    const mine = ++turn;
+    result = null;
+    $("result").hidden = true;
+    mark(0);
+    say("Converting…", file.name);
+    try {
+      if (file.size > 64 << 20) throw new QSSR.Refused("This file is far too large to be the module.");
+      const data = new Uint8Array(await file.arrayBuffer());
+      await new Promise(r => setTimeout(r, 30));
+      if (mine !== turn) return;
+      const r = QSSR.convert(data);
+      mark(5);
+      result = r;
+      show(file.name, r);
+    } catch (e) {
+      if (mine !== turn) return;
+      mark(0, true);
+      say("Not converted", e instanceof QSSR.Refused ? e.message + " Nothing was saved." : "Something went wrong in this page: " + e.message);
+      $("picktext").textContent = "Choose another file";
+    }
+  }
+
+  $("file").addEventListener("change", e => { take(e.target.files[0]); e.target.value = ""; });
+  for (const t of ["dragenter", "dragover"]) addEventListener(t, e => { e.preventDefault(); $("drop").classList.add("over"); });
+  addEventListener("dragleave", e => { if (!e.relatedTarget) $("drop").classList.remove("over"); });
+  addEventListener("drop", e => { e.preventDefault(); $("drop").classList.remove("over"); take(e.dataTransfer.files[0]); });
+
+  $("save").addEventListener("click", async () => {
+    if (!result) return;
+    const filename = "libScePsmlMfsr2b.prx", blob = new Blob([result.file], {type: "application/octet-stream"});
+    if (window.claude?.use) {                       /* a copy hosted on claude.ai cannot start downloads itself */
+      try {
+        const downloads = await window.claude.use("downloads");
+        if (!downloads) throw 0;
+        await downloads.save({filename, data: blob});
+        $("saved").textContent = "Saved.";
+      } catch { $("saved").textContent = "This hosted copy could not save the file. Download the page and open it on your computer."; }
+      return;
+    }
+    const a = Object.assign(document.createElement("a"), {href: URL.createObjectURL(blob), download: filename});
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    $("saved").textContent = "Look in your downloads for " + filename + ".";
+  });
+}
+</script>
+</body>
+</html>

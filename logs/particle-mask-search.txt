@@ -1,0 +1,38 @@
+# Image search for a particle mask. Scene images reachable from the upscaler call. Times are seconds since the first line shown.
+     0.000 QSSR: look, the game gives QSSR no particle mask: that place is empty
+     0.004 QSSR: look, scene entry 2, 1 deep: 1920x1080 format 5 (8 bit), layout 24, at 10d0170000, words 10d01700 c0500000 10dc1df 91800204 0 700000 0 0
+     0.010 QSSR: look, scene entry 2, 1 deep: 1920x1080 format 36, layout 27, at fbe7b10000, words fbe7b100 c2400000 10dc1df 91b003ac 0 700000 0 0
+     0.016 QSSR: look, scene entry 2, 1 deep: 1920x1080 format 22, layout 1, at fbea570000, words fbea5700 c1600000 10dc1df 90100204 0 700000 0 0
+     0.023 QSSR: look, scene entry 2, 1 deep: 1920x1080 format 22, layout 24, at fbed830000, words fbed8300 c1600000 10dc1df 91800204 0 700000 0 0
+     0.030 QSSR: look, scene entry 2, 1 deep: 1920x1080 format 20, layout 27, at fbee320000, words fbee3200 c1400000 10dc1df 91b00204 0 700000 0 0
+     0.037 QSSR: look, scene entry 2, 1 deep: 1920x1080 format 1 (8 bit), layout 27, at fbeeb90000, words fbeeb900 c0100000 10dc1df 91b00204 0 700000 0 0
+     0.045 QSSR: look, scene entry 2, 1 deep: 1920x1080 format 62, layout 27, at fbef0a0000, words fbef0a00 c3e00000 10dc1df 91b0022c 0 700000 7b0000 fbf009
+     0.052 QSSR: look, scene entry 2, 1 deep: 1920x1080 format 1 (8 bit), layout 27, at fbf00b0000, words fbf00b00 c0100000 10dc1df 91b00204 0 700000 3b0000 fbf033
+     0.060 QSSR: look, scene entry 2, 1 deep: 1920x1080 format 64, layout 27, at fbf0340000, words fbf03400 c4000000 10dc1df 91b0022c 0 700000 7b0000 fbf133
+     0.069 QSSR: look, scene entry 3, 1 deep: 1920x1080 format 130, layout 27, at fbc6010000, words fbc60100 c8200000 10dc1df 91b00fac 0 700000 6b0000 fbc688
+     0.076 QSSR: look, scene entry 3, 1 deep: 1920x1080 format 56, layout 27, at fbc5790000, words fbc57900 c3800000 10dc1df 91b00fac 0 700000 6b0000 fbc600
+     0.083 QSSR: look, scene entry 3, 1 deep: 1920x1080 format 56, layout 27, at fbc4f10000, words fbc4f100 c3800000 10dc1df 91b00fac 0 700000 6b0000 fbc578
+     0.091 QSSR: look, scene entry 3, 1 deep: 1920x1080 format 56, layout 27, at fbc4690000, words fbc46900 c3800000 10dc1df 91b00fac 0 700000 6b0000 fbc4f0
+     0.098 QSSR: look, scene entry 4, 1 deep: 1920x1080 format 1 (8 bit), layout 1, at fb6b950000, words fb6b9500 c0100000 10dc1df 90100204 0 700000 0 0
+     0.106 QSSR: look, scene entry 4, 1 deep: 1920x1080 format 20, layout 27, at fb6bb50000, words fb6bb500 c1400000 10dc1df 91b00204 0 700000 2b0000 fb6c3c
+     0.113 QSSR: look, scene entry 4, 1 deep: 1920x1080 format 14, layout 27, at fb6c3d0000, words fb6c3d00 c0e00000 10dc1df 91b0022c 0 700000 6b0000 fb6c85
+     0.121 QSSR: look, scene entry 4, 1 deep: 1920x1080 format 56, layout 27, at fb6c860000, words fb6c8600 c3800000 10dc1df 91b00fac 0 700000 6b0000 fb6d0d
+     0.128 QSSR: look, scene entry 4, 1 deep: 1920x1080 format 56, layout 1, at fb6d0e0000, words fb6d0e00 c3800000 10dc1df 90100fac 0 700000 0 0
+     0.137 QSSR: look, scene entry 6, 1 deep: 1920x1080 format 36, layout 27, at 10c2ca0000, words 10c2ca00 c2400000 10dc1df 91b003ac 0 700000 0 0
+     0.143 QSSR: look, scene entry 15, 1 deep: 1920x1080 format 5 (8 bit), layout 24, at fb8adf0000, words fb8adf00 c0500000 10dc1df 91800204 0 700000 0 0
+     0.150 QSSR: look, scene entry 15, 1 deep: 1920x1080 format 22, layout 24, at fb8a580000, words fb8a5800 c1600000 10dc1df 91800204 0 700000 280000 fb8b07
+     0.160 QSSR: look, scene entry 0, 2 deep: 1920x1080 format 71, layout 27, at 10c1ca0000, words 10c1ca00 c4700000 10dc1df 91b00fac 0 700000 0 0
+     0.166 QSSR: look, scene entry 1, 2 deep: 1920x1080 format 22, layout 24, at 10cf900000, words 10cf9000 c1600000 10dc1df 91800204 0 700000 280000 10d03f
+     0.173 QSSR: look, scene entry 1, 2 deep: 1920x1080 format 22, layout 27, at fbf1370000, words fbf13700 c1600000 10dc1df 91b00204 0 700000 2b0000 fbf1be
+     0.320 QSSR: look, 12 scene entries, 3000 objects (the most it takes), 24 images of the scene's size, 5 of 8 bits
+     0.651 QSSR: look, take 1, image 0: 40 blocks, 0 unreadable, values 04:364 07:216 00:180 41:84 03:77 42:53 40:17 45:4 08:0 13:0
+     0.879 QSSR: look, take 1, image 5: 40 blocks, 40 unreadable, values 00:1000
+     1.113 QSSR: look, take 1, image 7: 40 blocks, 40 unreadable, values 00:1000
+     1.464 QSSR: look, take 2, image 0: 40 blocks, 0 unreadable, values 07:319 04:286 00:137 03:98 41:90 42:42 40:16 45:7 13:0 08:0
+     1.693 QSSR: look, take 2, image 5: 40 blocks, 40 unreadable, values 00:1000
+     1.934 QSSR: look, take 2, image 7: 40 blocks, 40 unreadable, values 00:1000
+     2.294 QSSR: look, take 3, image 0: 40 blocks, 0 unreadable, values 07:308 04:262 03:150 00:123 41:98 40:35 42:15 13:3 45:0 08:0
+     2.494 QSSR: look, take 3, image 5: 40 blocks, 40 unreadable, values 00:1000
+     2.686 QSSR: look, take 3, image 7: 40 blocks, 40 unreadable, values 00:1000
+     2.687 QSSR: look done, 3 takes of 3 images in /data/VI-QSSR/mask-look.bin
+     2.690 NOTE VI.QSSR: QSSR Particle Look done. Please send payload.log and mask-look.bin.
