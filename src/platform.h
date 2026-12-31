@@ -91,9 +91,40 @@ static uint64_t own_mmap(pid_t pid) {              /* libkernel's mmap in the ga
     for (int i = 0; i < 3 && !mm; i++) if (!kernel_dynlib_handle(pid, kl[i], &h) && h) mm = (uint64_t)kernel_dynlib_dlsym(pid, h, "mmap");
     return (int64_t)mm < 0 ? 0 : mm;
 }
+/* The block's first writes: every page becomes present, the last one says whose block it is. */
+static int own_touch(pid_t pid, uint64_t blk) {
+    static uint8_t page[0x4000];
+    static const uint64_t ours = OWN_OURS_MAGIC;
+    int wr = 0;
+    lg_step("Own block: first writes now");
+    memset(page, 0, sizeof page);
+    for (uint64_t o = 0; o < OWN_SZ; o += sizeof page) {
+        if (o == OWN_SZ - sizeof page) memcpy(page + (OWN_OURS - OWN_RVA - o), &ours, 8);
+        wr |= proc_rw(pid, blk + o, page, sizeof page, 1);
+    }
+    return wr;
+}
+#ifdef FG_PAD
+/* 1 = no page of the block is there yet, whoever's it would be. */
+static int own_absent(void) {
+    uint8_t b;
+    for (uint32_t o = 0; o < OWN_SZ; o += 0x4000) if (!qs_read(g_base + OWN_RVA + o, &b, 1)) return 0;
+    return 1;
+}
+/* A block the game just mapped for us, while it waits: 1 = code can go in. */
+static int own_take(void) {
+    const uint64_t blk = g_base + OWN_RVA;
+    return !own_protect(g_pid, blk) && !own_gone(g_pid) && !own_touch(g_pid, blk);
+}
+/* Code in the block has run: the menu needs no loader and no test of its own. */
+static int own_proven(void) {
+    static const uint64_t mark = OWN_MAGIC;
+    return qs_put(g_base + OWN_MARK, &mark, sizeof mark);
+}
+#endif
 /* 1 = block ready, 0 = not (mods in it are skipped), OWN_LATER = not now: own_tick tries again with a backoff */
 static int own_ensure(pid_t pid, uint64_t base) {
-    static uint8_t page[0x4000];
+    enum { PAGE = 0x4000 };
     uint64_t blk = base + OWN_RVA, mm = 0, r = (uint64_t)-1;
     int touch = 1;                                /* 0 = an earlier run's block: its pages are present, its content kept */
     g_own = 0; g_own_gone = 0; g_ol_taken = 0;
@@ -101,7 +132,7 @@ static int own_ensure(pid_t pid, uint64_t base) {
         /* an earlier payload run made it: every page of the block is present (written once at creation). Checked with
            the page walk: kernel_proc_copyout also "succeeds" on an unmapped address (console, 2026-12-02). */
         int present = 1; uint8_t b;
-        for (uint64_t o = 0; o < OWN_SZ && present; o += sizeof page) present = !phys_rw(blk + o, &b, 1, 0);
+        for (uint64_t o = 0; o < OWN_SZ && present; o += PAGE) present = !phys_rw(blk + o, &b, 1, 0);
         if (present) {
             /* Present is not proof that it is ours: at another load address something else can lie there. OWN_OURS is written
                with the first writes; a block of 2.1.1 or older has only OWN_MARK. Without either nothing is written there and
@@ -150,13 +181,7 @@ static int own_ensure(pid_t pid, uint64_t base) {
     int wr = 0, pr = 0;
     uint32_t chk = 0;
     if (touch) {
-        lg_step("Own block: first writes now");
-        memset(page, 0, sizeof page);
-        for (uint64_t o = 0; o < OWN_SZ; o += sizeof page) {
-            static const uint64_t ours = OWN_OURS_MAGIC;
-            if (o == OWN_SZ - sizeof page) memcpy(page + (OWN_OURS - OWN_RVA - o), &ours, 8);
-            wr |= proc_rw(pid, blk + o, page, sizeof page, 1);
-        }
+        wr = own_touch(pid, blk);
         chk = 1;                                  /* touched even when mprotect failed: a payload restart then finds the block */
         pr = phys_rw(blk + OWN_SZ - 4, &chk, 4, 0);
     }

@@ -93,6 +93,20 @@ struct qs_state {
     char module[48], label[8];
     uint32_t output_scale;
 };
+/* The words of qssr_wait_device.c, after the state. The block is the one the menu uses. */
+struct qs_far {
+    uint64_t (*map)(void *,uint64_t,int,int,int,uint64_t);
+    volatile uint64_t mapped;       /* what the game's mmap gave, never 0 */
+    void (*volatile go)(void);
+    volatile uint32_t left, pad;    /* 1 = the game waited long enough */
+};
+#define QS_FAR         (QS_END+0x30)
+#define QS_BLOCK       0xE800000u
+#define QS_BLOCK_BYTES 0x40000u
+#define QS_BLOCK_CODE  0xE830000u   /* after the menu's data, before the block's own marks */
+#define QS_MAP_FLAGS   0x5012       /* as the menu's loader: private, fixed, anonymous */
+#define QS_WAIT_MS     5000
+_Static_assert(sizeof(struct qs_far)==32,"words of the waiting code");
 _Static_assert(offsetof(struct qs_state,input_request)%8==0, "aligned input request");
 _Static_assert(offsetof(struct qs_state,report.active)==6, "local renderer selection byte");
 _Static_assert(offsetof(struct qs_state,report.enabled)==0, "local feature byte");

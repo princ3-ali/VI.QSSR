@@ -17,7 +17,7 @@ static int open_display(int peer,int *tries) {
         if (le_running()!=0) return -1;
         kind=menu_kind();
         if (kind!=ALONE && kind!=BEHIND_FGNG) return -1;
-        if (kind==BEHIND_FGNG && !ol_move()) return -1;
+        if (kind==BEHIND_FGNG && !qs_block_proven() && !ol_move()) return -1;
         int result=own_ensure(g_pid,g_base);
         if (result!=1) return result==OWN_LATER && ++*tries<OWN_TRIES ? 0 : -1;
     }

@@ -96,7 +96,7 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 ## How it runs beside FGNG
 
 - **Start order:** VI.QSSR waits until FGNG has finished its own launch changes, then goes in after it.
-- **Code:** it looks for free space that FGNG left, instead of using its usual place.
+- **Code:** it looks for free space that FGNG left, instead of using its usual place. If there is not enough, only 123 bytes go there, and the rest goes into the memory block that the menu already uses.
 - **Graphics memory:** it adds its share to what FGNG already reserved, instead of overwriting FGNG's values.
 - **Menu:** its rows are added behind FGNG's, so both show up. For this, two jumps in FGNG's running menu code are pointed at VI.QSSR. FGNG's file on the console is not changed.
 - **Safety:** if a place is not as expected, VI.QSSR does not turn QSSR on.

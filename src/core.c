@@ -36,6 +36,7 @@ static int g_late, qs_available;
 
 static int qs_read(uint64_t addr, void *data, size_t n);
 static int qs_matches(uint64_t addr, const void *data, size_t n);
+static int qs_put(uint64_t addr, const void *data, size_t n);
 #include "platform.h"
 #include "settings.h"
 
@@ -91,6 +92,7 @@ static void run_core(pid_t pid, uint64_t base, uint64_t cr3) {
         usleep(5000);
     }
     if (own_gone(pid)) return;
+    qs_with_leonida=peer!=0;
     qs_start();
     if (!qs_available) return;
     if (!qs_installed) { notify("QSSR skipped. Start before GTA VI with stock resolution."); return; }

@@ -1,6 +1,7 @@
 /* The loader that maps the menu's block on the pad thread. Beside FGNG its usual
    places are taken, so it moves into free padding. */
 #pragma once
+#include "padding.h"
 static uint32_t ol_cave=OL_CAVE, ol_s=OL_S;
 #define OL_BYTES ((sizeof OL_HEX-1)/2)
 static void ol_home(void) { ol_cave=OL_CAVE; ol_s=OL_S; }
@@ -30,24 +31,13 @@ static int ol_code(uint8_t *out) {
 }
 static int ol_move(void) {
 #ifdef FG_PAD
-    enum { PAD=FG_PAD_END-FG_PAD };
-    static const struct { uint32_t at,size; } caves[]={FG_CAVES};
     static const uint8_t blank[24]={0};
-    static uint8_t pad[PAD];
+    static uint8_t pad[FG_PAD_END-FG_PAD];
     if (ol_cave!=OL_CAVE) return 1;
-    if (!qs_matches(g_base+FG_OL_S,blank,sizeof blank) || qs_read(g_base+FG_PAD,pad,PAD)) return 0;
-    for (int clear=1;clear>=0;clear--) {
-        const unsigned margin=clear ? 16 : 0;
-        for (unsigned a=margin;a+OL_BYTES+margin<=PAD;a+=16) {
-            unsigned ok=1;
-            for (unsigned i=a-margin;ok && i<a+OL_BYTES+margin;i++) ok=!pad[i];
-            if (clear) for (unsigned c=0;ok && c<sizeof caves/sizeof *caves;c++)
-                ok=caves[c].at>=FG_PAD+a+OL_BYTES || caves[c].at+caves[c].size<=FG_PAD+a;
-            if (!ok) continue;
-            ol_cave=FG_PAD+a;
-            ol_s=FG_OL_S;
-            return 1;
-        }
+    if (!qs_matches(g_base+FG_OL_S,blank,sizeof blank) || qs_read(g_base+FG_PAD,pad,sizeof pad)) return 0;
+    if (pad_gap(pad,OL_BYTES,&ol_cave)) {
+        ol_s=FG_OL_S;
+        return 1;
     }
     lg("Own block: no %u free bytes in the padding for the loader",(unsigned)OL_BYTES);
 #endif

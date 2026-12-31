@@ -46,7 +46,8 @@ static int qs_set_textures(int v) { if (busy) return -1; soft=v; return 0; }
 /* Simulated launch, with the real menu readiness and ownership logic. */
 #define OWN_MARK 0xe83f200u
 #define OWN_MAGIC 0x4b4f4b434f4c424full
-static int peer_present, loads, stops, g_pid;
+static int peer_present, loads, stops, g_pid, proven;
+static int qs_block_proven(void) { return proven; }
 static int game_stop(void) { assert(!stops); ++stops; return 0; }
 static void game_cont(void) { assert(stops==1); --stops; }
 static int le_running(void) { return peer_present; }
@@ -252,7 +253,9 @@ static void behind(void) {
     }
     ol_home();
     reset(); fgng(FG_PAD); memset(memory+FG_PAD+0x800,0xcc,FG_PAD_END-FG_PAD-0x800); memset(memory+FG_PAD+0x400,0xcc,0x400);
-    memset(memory+FG_PAD+0x30,0xcc,0x1d0); if (!real) { memset(memory+FG_PAD+0x210,0xcc,0x1f0); assert(try_open(0)<0 && !writes); }
+    memset(memory+FG_PAD+0x30,0xcc,0x1d0); if (!real) { memset(memory+FG_PAD+0x210,0xcc,0x1f0); assert(try_open(0)<0 && !writes);
+        /* QSSR's code already runs in the block: no loader is needed, so no room for one. */
+        proven=1; loads=0; assert(try_open(0)==1 && loads==1 && !stops && ol_cave==OL_CAVE); proven=0; }
     ol_home(); loads=0;
     memset(memory+FG_PAD,0,FG_PAD_END-FG_PAD);
 }

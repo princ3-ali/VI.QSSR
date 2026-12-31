@@ -44,6 +44,9 @@ static uint32_t current,caps;
 static uint64_t provider;
 static int refused;
 static int fgng,fg_holds;
+/* The block. Taken by default, so the code has to fit in the padding. */
+static unsigned char block[QS_BLOCK_BYTES], far_words[sizeof(struct qs_far)];
+static int block_there,take_fails,takes,proofs;
 static uint64_t fg_magic,fg_slot;
 static void (*fg_step)(void);
 static unsigned char *route_at(uint64_t addr,size_t n);
@@ -64,6 +67,7 @@ static int qs_read(uint64_t addr,void *data,size_t n) {
     if (addr==FG_SLOT) memcpy(data,&fg_slot,n);
     if (addr==FG_PAD) memcpy(data,pad,n);
 #endif
+    if (addr>=QS_FAR && addr+n<=QS_FAR+sizeof far_words) memcpy(data,far_words+(addr-QS_FAR),n);
     if (route_at(addr,n)) memcpy(data,route_at(addr,n),n);
     return 0;
 }
@@ -77,6 +81,10 @@ static void usleep(unsigned us) { clock_ms+=us/1000; if (fg_step) fg_step(); }
 static int game_stop(void) { assert(!stopped); ++stops; stopped=1; return 0; }
 static void game_cont(void) { assert(stopped); stopped=0; }
 static unsigned char *at(uint64_t addr,size_t n);
+static int own_absent(void) { return !block_there; }
+static uint64_t own_mmap(int pid) { (void)pid; return 0x800012f30; }
+static int own_take(void) { ++takes; assert(!stopped); if (take_fails) return 0; block_there=1; memset(block,0,sizeof block); return 1; }
+static int own_proven(void) { return ++proofs; }
 static int qs_matches(uint64_t addr,const void *value,size_t n) { return !memcmp(at(addr,n),value,n); }
 static int qs_put(uint64_t addr,const void *value,size_t n) {
     if (addr==QS_REFRESH) {
@@ -145,6 +153,8 @@ static void qs_restore_choice(int index) { restored=index; }
 _Static_assert(NR==17 && QS_POOL_COUNT==10 && QS_POOL_MIB==6160 && QS_POOL_4K_MIB==6072,"review renderer changes");
 static unsigned char *at(uint64_t addr,size_t n) {
     if (addr>=QS_STATE && addr+n<=QS_END) return state+(addr-QS_STATE);
+    if (addr>=QS_FAR && addr+n<=QS_FAR+sizeof far_words) return far_words+(addr-QS_FAR);
+    if (addr>=QS_BLOCK && addr+n<=QS_BLOCK+QS_BLOCK_BYTES) { assert(block_there); return block+(addr-QS_BLOCK); }
 #ifdef FG_PAD
     if (addr>=FG_PAD && addr+n<=FG_PAD_END) return pad+(addr-FG_PAD);
 #else
@@ -169,6 +179,8 @@ static void reset(void) {
     assert(!notice_count && checked==1 && !strcmp(qs_module_path,QS_MODULE_PATH));
     provider=current=caps=render_ready=0;
     memset(refresh,0,sizeof refresh);
+    memset(far_words,0,sizeof far_words);
+    block_there=1; take_fails=takes=proofs=qs_with_leonida=0;
     writes=stopped=qs_installed=live=pro=bad_symbol=fail=moved=0;
     model=1;
 #ifdef FG_PAD
@@ -273,12 +285,159 @@ static void test_places(void) {
     puts("The padding of the console log has room");
     assert(fits>500 && refused_fits>50);
 }
+/* Every function where the host says, every reference right. Returns the bytes used. */
+static unsigned check_pieces(void) {
+    unsigned n=0;
+    for (unsigned p=0;p<QS_PIECES;p++) for (unsigned q=0;q<p;q++)
+        assert(qs_where[p]>=qs_where[q]+qs_pieces[q].size || qs_where[q]>=qs_where[p]+qs_pieces[p].size);
+    for (unsigned p=0;p<QS_PIECES;p++) n+=qs_pieces[p].size;
+    for (unsigned f=0;f<sizeof qs_fixups/sizeof *qs_fixups;f++) {
+        const unsigned p=qs_fixups[f].piece,t=qs_fixups[f].to;
+        const uint32_t home=qs_pieces[p].home;
+        const unsigned char *was=home>=QS_CODE ? qs_code+(home-QS_CODE) : qs_packets+(home-QS_PM4);
+        const uint32_t now=leads(at(qs_where[p]+qs_fixups[f].at,4),qs_where[p]+qs_fixups[f].at);
+        assert(now==(t==255 ? leads(was+qs_fixups[f].at,home+qs_fixups[f].at) : qs_where[t]));
+    }
+    return n;
+}
+static void console_padding(void) {
+    static const struct { uint32_t a,b; } left[]={{0x8ECA088,0x8ECA400},{0x8ECA9D0,0x8ECABB9},{0x8ECB0C5,0x8ECB880},{0x8ECB954,0x8ECBF00}};
+    memset(pad,0xcc,sizeof pad);
+    for (unsigned i=0;i<sizeof left/sizeof *left;i++) memset(pad+(left[i].a-FG_PAD),0,left[i].b-left[i].a);
+}
+static void far_reset(void) {
+    reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget(5212ull<<20); block_there=0;
+}
+static struct qs_far far_now(void) { struct qs_far w; memcpy(&w,far_words,sizeof w); return w; }
+static void game_maps(uint64_t to) { memcpy(far_words+offsetof(struct qs_far,mapped),&to,8); }
+static uint32_t startup_leads(void) { return leads(bytes[NR-1]+1,qs_routes[NR-1].site+1); }
+static uint32_t game_startup(void) { return leads(qs_routes[NR-1].before+1,qs_routes[NR-1].site+1); }
+static void untouched_renderer(void) {
+    for (unsigned i=0;i<QS_POOL_START;i++) assert(!memcmp(bytes[i],qs_routes[i].before,qs_routes[i].size));
+}
+static void far_waits(void) {
+    assert(qs_installed && qs_waiting && qs_far_state==FAR_WAITING && !stopped && !takes);
+    assert(startup_leads()==qs_wait_at && budget_of(0)==(5212ull-76)<<20 && writes==QS_POOL_COUNT+1);
+    assert(far_now().map && !far_now().mapped && !far_now().go);
+    untouched_renderer();
+    qs_tick(clock_ms); qs_tick(clock_ms);           /* the game has not come to it yet */
+    assert(!takes && qs_far_state==FAR_WAITING && !far_now().go);
+}
+static void far_done(void) {
+    unsigned p=QS_PIECES;
+    for (unsigned f=0;f<sizeof qs_route_fixups/sizeof *qs_route_fixups;f++) {
+        const unsigned r=qs_route_fixups[f].route,a=qs_route_fixups[f].at;
+        if (r==NR-1) p=qs_route_fixups[f].piece;
+        else assert(leads(bytes[r]+a,qs_routes[r].site+a)==qs_where[qs_route_fixups[f].piece]);
+    }
+    assert(qs_installed && !stopped && p<QS_PIECES && (uint64_t)(uintptr_t)far_now().go==qs_where[p]);
+    assert(startup_leads()==qs_wait_at && writes==NR);
+    check_pieces();
+}
+static void far_given_up(void) {
+    assert(!qs_installed && !qs_waiting && qs_far_state==FAR_NO && !stopped && strstr(notice,"No room"));
+    assert((uint64_t)(uintptr_t)far_now().go==game_startup());
+    untouched_renderer();
+}
+static void far_phase(int phase) { state[offsetof(struct qs_report,phase)]=(unsigned char)phase; }
+static void test_far(void) {
+    settings=(struct preferences){1,1080,1440,0,1};
+    /* The console's own padding: patch places stay free now. */
+    far_reset(); console_padding();
+    static unsigned char before[sizeof pad]; memcpy(before,pad,sizeof pad);
+    qs_start(); far_waits();
+    unsigned changed=0;
+    for (unsigned a=0;a<sizeof pad;a++) if (pad[a]!=before[a]) { ++changed; assert(!before[a] && FG_PAD+a>=qs_wait_at && FG_PAD+a<qs_wait_at+sizeof qs_wait_code); }
+    static const struct { uint32_t at,size; } caves[]={FG_CAVES};
+    for (unsigned c=0;c<sizeof caves/sizeof *caves;c++)
+        assert(qs_wait_at+sizeof qs_wait_code<=caves[c].at || qs_wait_at>=caves[c].at+caves[c].size);
+    assert(changed>90 && changed<=sizeof qs_wait_code);
+    for (unsigned i=0;i<sizeof qs_wait_fixups;i++) {    /* the same places as from its first address */
+        const uint32_t o=qs_wait_fixups[i];
+        assert(leads(pad+(qs_wait_at-FG_PAD)+o,qs_wait_at+o)==leads(qs_wait_code+o,QS_PM4+o));
+    }
+    game_maps(QS_BLOCK); qs_tick(clock_ms);
+    far_done();
+    assert(takes==1 && qs_far_state==FAR_IN_BLOCK && qs_waiting && !proofs);
+    for (unsigned p=0;p<QS_PIECES;p++) assert(qs_where[p]>=QS_BLOCK_CODE && qs_where[p]+qs_pieces[p].size<QS_BLOCK+0x3c000);
+    const char *dump=getenv("QSSR_PLACED");
+    if (dump) {
+        char name[256]; snprintf(name,sizeof name,"%s.block",dump);
+        FILE *o=fopen(name,"w"); assert(o);
+        for (unsigned p=0;p<QS_PIECES;p++) for (unsigned i=0;i<qs_pieces[p].size;i++) fprintf(o,"%x %x\n",qs_where[p]+i,*at(qs_where[p]+i,1));
+        for (unsigned r=0;r<NR-1;r++) for (unsigned i=0;i<qs_routes[r].size;i++) fprintf(o,"%x %x\n",qs_routes[r].site+i,bytes[r][i]);
+        for (unsigned i=0;i<5;i++) fprintf(o,"%x %x\n",qs_routes[NR-1].site+i,bytes[NR-1][i]);
+        fclose(o);
+    }
+    qs_tick(clock_ms); assert(!proofs && !qs_block_proven());
+    far_phase(QS_LOADING); qs_tick(clock_ms);           /* its code runs in the block */
+    assert(proofs==1 && qs_block_proven());
+    qs_tick(clock_ms); assert(proofs==1);
+    /* The module was there already: nothing left to wait for. */
+    far_reset(); console_padding(); preloaded=1; qs_start(); far_waits(); game_maps(QS_BLOCK); qs_tick(clock_ms); far_done();
+    far_phase(QS_BOUND); qs_tick(clock_ms); assert(proofs==1 && !qs_waiting);
+    /* One gap that just holds the function is enough, at any place. */
+    for (unsigned a=0;a+128<=sizeof pad;a+=16) {
+        far_reset(); memset(pad,0xcc,sizeof pad); memset(pad+a,0,sizeof qs_wait_code); qs_start(); far_waits();
+        assert(qs_wait_at==FG_PAD+a); game_maps(QS_BLOCK); qs_tick(clock_ms); far_done();
+    }
+    far_reset(); memset(pad,0xcc,sizeof pad); memset(pad+0x100,0,sizeof qs_wait_code-1); qs_start();
+    assert(!qs_installed && !writes && !stopped && SAID("no free place") && SAID("bytes free in the padding: 8ec9400+"));
+    /* No block: the code goes where it fits after all, or the game starts without it. */
+    for (int k=0;k<2;k++) {
+        far_reset(); console_padding(); if (k) take_fails=1;
+        qs_start(); far_waits(); game_maps(k ? QS_BLOCK : UINT64_MAX); qs_tick(clock_ms); far_done();
+        assert(qs_far_state==FAR_NO && !qs_block_proven());
+        for (unsigned p=0;p<QS_PIECES;p++) assert(qs_where[p]>=FG_PAD && qs_where[p]<FG_PAD_END &&
+            (qs_where[p]+qs_pieces[p].size<=qs_wait_at || qs_where[p]>=qs_wait_at+sizeof qs_wait_code));
+        far_reset(); memset(pad,0xcc,sizeof pad); memset(pad+0x400,0,300); if (k) take_fails=1;
+        qs_start(); far_waits(); game_maps(k ? QS_BLOCK : UINT64_MAX); qs_tick(clock_ms); far_given_up();
+        qs_tick(clock_ms); assert(!qs_installed);
+    }
+    /* Failed writes at either time leave the renderer alone. */
+    for (unsigned i=1;i<=QS_POOL_COUNT+1;i++) {
+        far_reset(); console_padding(); fail=(int)i; qs_start();
+        assert(!qs_installed && !stopped && startup_leads()==game_startup());
+        for (unsigned j=0;j<QS_POOL_COUNT;j++) assert(budget_of(j)==5212ull<<20);
+    }
+    for (unsigned i=0;i<QS_POOL_START;i++) {
+        far_reset(); console_padding(); qs_start(); far_waits(); fail=writes+1+(int)i; game_maps(QS_BLOCK); qs_tick(clock_ms); far_given_up();
+        far_reset(); console_padding(); qs_start(); far_waits(); bytes[i][0]^=1; game_maps(QS_BLOCK); qs_tick(clock_ms); bytes[i][0]^=1; far_given_up();
+        assert(SAID("renderer changed at"));
+    }
+    /* The game waited long enough and went on. */
+    far_reset(); console_padding(); qs_start(); game_maps(QS_BLOCK); qs_tick(clock_ms);
+    const uint32_t one=1; memcpy(far_words+offsetof(struct qs_far,left),&one,4); qs_tick(clock_ms);
+    assert(!qs_waiting && !proofs && !stopped && SAID("did not wait") && strstr(notice,"Restart GTA VI"));
+    /* Not when Leonida makes the block, or something else is there or in our words. */
+    for (int k=0;k<3;k++) {
+        far_reset(); memset(pad,0xcc,sizeof pad); memset(pad+0x400,0,300);
+        if (!k) qs_with_leonida=1;
+        if (k==1) block_there=1;
+        if (k==2) far_words[8]=1;
+        qs_start(); assert(!qs_installed && !writes && !stopped && !takes);
+    }
+    /* Any padding: it goes in as soon as there is one gap for the function. */
+    unsigned near=0,far=0,none=0;
+    for (int n=0;n<4000;n++) {
+        far_reset();
+        for (unsigned k=1+rnd()%14;k;k--) { unsigned size=40+rnd()%2600, a=rnd()%(sizeof pad-size); memset(pad+a,0xcc,size); }
+        uint32_t gap; const int room=pad_gap(pad,sizeof qs_wait_code,&gap);
+        qs_start();
+        if (qs_far_state==FAR_WAITING) { ++far; far_waits(); game_maps(QS_BLOCK); qs_tick(clock_ms); far_done(); }
+        else if (qs_installed) ++near;
+        else { ++none; assert(!room); }
+    }
+    assert(near>300 && far>300);
+    printf("Block: handover, fallback, rollback and timeout passed. 4000 layouts: %u in the padding, %u in a block, %u without room\n",near,far,none);
+}
 static void fg_never(void) { assert(!writes); }
 static void fg_too_late(void) { if (clock_ms>=100) live=1; }
 static void test_fgng(void) {
     _Static_assert(QS_END<=0xE6E2FC0u && QS_STATE>=0xE6E2988u,"FGNG page and its tab's words");
     _Static_assert(QS_PM4>FG_PAD && QS_LIMIT<=FG_PAD_END && QS_PM4_END<=QS_CODE,"code padding");
     test_places();
+    test_far();
     for (int k=0;k<2;k++) {
         settings=(struct preferences){1,1080,k?2160:1440,0,1};
         reset(); fgng=1; fg_step=fg_launch; qs_start();

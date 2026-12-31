@@ -43,7 +43,7 @@ def movable(elf, sections, symtab, section, code, blob):
         if at<covered or any(b!=0xcc for b in blob[covered:at]):
             raise ValueError(f'code outside every function before {at:#x}')
         covered = at+size
-    if covered!=len(blob):
+    if any(b!=0xcc for b in blob[covered:]):
         raise ValueError('data after the last function')
     starts = {code+at for at,_ in pieces}
     def owner(a):

@@ -43,6 +43,9 @@ def main():
         # The mock combines two separately compiled translation units.
         check("test_renderer","-Wno-ignored-attributes",*macros)
         check("test_menu")
+        if BUILD=="01.003.001":
+            check("test_block")
+            run(sys.executable,"-B","tests/test_wait.py")
         if args.leonida and BUILD=="01.003.001":
             src=args.leonida.resolve()/"src"
             check("test_menu","-DLE_FIXTURE","-I",src/"game"/BUILD,"-I",src)

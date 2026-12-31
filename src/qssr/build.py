@@ -182,10 +182,11 @@ def build_version(ver, text=None, *, debug=False, live_input=False):
     script = 'ENTRY(qs_after_pool)\n'
     for name, addr in dict(game,qs=state).items():
         script+=f'{name} = {addr:#x};\n'
-    script+='SECTIONS { . = '+hex(code)+''';
+    sections='SECTIONS { . = '+hex(code)+''';
         .text : { *(.entry) *(.text*) *(.rodata*) }
         /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) *(.llvm_addrsig) }
     }\n'''
+    script+=sections
     (work/'qssr.ld').write_text(script)
     # Keep the adapter inside the existing reservations in both modes.
     # The target CPU supports POPCNT for the alignment check.
@@ -203,6 +204,17 @@ def build_version(ver, text=None, *, debug=False, live_input=False):
     packets,helper,(pm4_pieces,pm4_fixups)=compile_device('qssr_pm4',pm4,pm4_end,here,work,game_dir,'-Oz','-fomit-frame-pointer','-fno-inline-functions')
     symbols['qs_apply']=helper['qs_apply']
     entries=list(routes(spec,text,symbols,state))
+    # The waiting code. Every reference in it is to the game or to our words.
+    waiting='ENTRY(qs_wait)\n'
+    for name, addr in dict(qs=state,qs_far=end+0x30,qs_block=0xe800000,
+                           qs_continue_startup=game['qs_continue_startup']).items():
+        waiting+=f'{name} = {addr:#x};\n'
+    waiting+=sections.replace(hex(code)+';',hex(pm4)+';')
+    (work/'qssr_wait.ld').write_text(waiting)
+    wait,_,(wait_pieces,wait_fixups)=compile_device('qssr_wait',pm4,pm4+256,here,work,game_dir,'-Oz','-fomit-frame-pointer')
+    if len(wait_pieces)!=1:
+        raise ValueError('the waiting code is one function')
+    wait=wait[:wait_pieces[0][1]]
     pieces=[(pm4+at,size) for at,size in pm4_pieces]+[(code+at,size) for at,size in code_pieces]
     def piece(a):
         return next((i for i,(at,size) in enumerate(pieces) if at<=a<at+size),255)
@@ -246,13 +258,15 @@ def build_version(ver, text=None, *, debug=False, live_input=False):
     lines+=['};','static const uint8_t qs_packets[] = '+values(packets)+';',
             f'_Static_assert(QS_PM4=={pm4}u && QS_PM4_END=={pm4_end}u,"stale QSSR command layout");',
             'static const uint8_t qs_code[] = '+values(blob)+';',
+            'static const uint8_t qs_wait_code[] = '+values(wait)+';',
+            'static const uint8_t qs_wait_fixups[] = '+values([at-pm4 for at,_ in wait_fixups])+';',
             'static const struct { uint32_t home; uint16_t size; } qs_pieces[] = {'+','.join('{%#xu,%d}'%p for p in pieces)+'};',
             'static const struct { uint8_t piece; uint16_t at; uint8_t to; } qs_fixups[] = {'+','.join('{%d,%d,%d}'%f for f in fixups)+'};',
             'static const struct { uint8_t route,at,piece; } qs_route_fixups[] = {'+','.join('{%d,%d,%d}'%f for f in route_fixups)+'};',
             f'_Static_assert(QS_CODE=={code}u && QS_LIMIT=={limit}u && QS_STATE=={state}u && QS_END=={end}u,"stale QSSR layout");']
     (work/'qssr_code.h').write_text('\n'.join(lines)+'\n')
     mode=f'verified game {ver}' if text is not None else f'source build for {ver}'
-    print(f'QSSR: {mode}, {len(menu.INPUTS)} input sizes, {len(entries)} graphics sites, {len(blob)} adapter + {len(packets)} frame bytes')
+    print(f'QSSR: {mode}, {len(menu.INPUTS)} input sizes, {len(entries)} graphics sites, {len(blob)} adapter + {len(packets)} frame bytes, {len(wait)} waiting')
     return entries
 
 def build(elf=None, module=None, *, debug=False, live_input=False):

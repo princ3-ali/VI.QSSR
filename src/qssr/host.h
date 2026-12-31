@@ -6,6 +6,7 @@
 struct qs_route { uint32_t site; uint8_t size,before[19],after[19]; };
 #include "qssr_code.h"
 #include "qssr_sizes.h"
+#include "../padding.h"
 #ifdef VI_QSSR_DEBUG
 #define QS_TRACE(...) lg(__VA_ARGS__)
 #else
@@ -14,6 +15,9 @@ struct qs_route { uint32_t site; uint8_t size,before[19],after[19]; };
 _Static_assert(sizeof qs_code <= QS_LIMIT-QS_CODE,"QSSR code exceeds reservation");
 _Static_assert(sizeof qs_packets <= QS_PM4_END-QS_PM4,"QSSR frame code exceeds reservation");
 static int qs_installed, qs_waiting;
+#ifdef FG_PAD
+static enum { FAR_NO, FAR_WAITING, FAR_IN_BLOCK, FAR_PROVEN } qs_far_state;
+#endif
 static const char *qs_module_path;
 static struct qs_offsets qs_selected_offsets;
 static int qs_last_phase;
@@ -67,6 +71,9 @@ static void qs_log_module(const char *path,const uint8_t digest[32],int tested) 
    the same name is already loaded. Missing files are a normal stock launch. */
 static void qs_begin_launch(const char *title) {
     qs_installed=qs_announced=qs_waiting=0;
+#ifdef FG_PAD
+    qs_far_state=FAR_NO;
+#endif
     qs_last_phase=-1;
     qs_change_until=0;
     qs_next_check=0;
@@ -216,7 +223,46 @@ static int qs_fit(const uint8_t *used,int caves_too,unsigned margin) {
     return 1;
 }
 #endif
-/* The adapter's usual place, or beside FGNG the free padding. */
+/* Beside FGNG and its patches the padding can be too full for all of the adapter. Then
+   only a short function goes there. It maps a block when the game starts up and holds
+   the game until the adapter is in it. */
+static int qs_with_leonida;             /* Leonida makes and fills the same block */
+#ifdef FG_PAD
+static uint32_t qs_wait_at;
+static uint64_t qs_far_map;
+#define QS_NEAR_TRIES 4
+static int qs_fit_try(const uint8_t *used,unsigned from,unsigned to) {
+    static const struct { uint8_t caves,margin; } tries[QS_NEAR_TRIES]={{1,16},{1,0},{0,16},{0,0}};
+    for (unsigned t=from;t<to;t++)
+        if (qs_fit(used,tries[t].caves,tries[t].margin)) return 1;
+    return 0;
+}
+static int qs_far_room(const uint8_t *used) {
+    static const struct qs_far blank={0};
+    return !qs_with_leonida && own_absent() && qs_matches(g_base+QS_FAR,&blank,sizeof blank) &&
+           (qs_far_map=own_mmap(g_pid))!=0 && pad_gap(used,sizeof qs_wait_code,&qs_wait_at);
+}
+static void qs_log_gaps(const uint8_t *used) {
+    char text[256];
+    size_t n=0;
+    unsigned total=0,b;
+    text[0]=0;
+    for (unsigned a=0;a<FG_PAD_END-FG_PAD;a=b+1) {
+        for (b=a;b<FG_PAD_END-FG_PAD && !used[b];b++) {}
+        total+=b-a;
+        if (b-a>=64 && n+20<sizeof text) n+=(size_t)snprintf(text+n,sizeof text-n," %x+%u",FG_PAD+a,b-a);
+    }
+    lg("QSSR: %u bytes free in the padding:%s",total,text);
+}
+#endif
+static int qs_block_proven(void) {
+#ifdef FG_PAD
+    return qs_far_state==FAR_PROVEN;
+#else
+    return 0;
+#endif
+}
+/* The adapter's usual place, or beside FGNG the free padding or a block. */
 static int qs_place(void) {
     static const uint8_t blank_packets[sizeof qs_packets]={0};
     static const uint8_t blank_code[sizeof qs_code]={0};
@@ -226,10 +272,15 @@ static int qs_place(void) {
 #ifdef FG_PAD
     static uint8_t used[FG_PAD_END-FG_PAD];
     if (!qs_beside_fgng || qs_read(g_base+FG_PAD,used,sizeof used)) return 0;
-    static const struct { uint8_t caves,margin; } tries[]={{1,16},{1,0},{0,16},{0,0}};
-    for (unsigned t=0;t<sizeof tries/sizeof *tries;t++)
-        if (qs_fit(used,tries[t].caves,tries[t].margin)) return 1;
+    /* Places of patches that are off now stay free if there is another way. */
+    if (qs_fit_try(used,0,2)) return 1;
+    if (qs_far_room(used)) {
+        qs_far_state=FAR_WAITING;
+        return 1;
+    }
+    if (qs_fit_try(used,2,QS_NEAR_TRIES)) return 1;
     lg("QSSR: no free place for its code");
+    qs_log_gaps(used);
 #endif
     return 0;
 }
@@ -243,7 +294,7 @@ static int qs_fgng_overlaps(void) {
         int32_t rel;
         memcpy(&rel,code+i,4);
         const uint32_t to=FG_PAD+i+4+(uint32_t)rel;
-        if ((code[i-1]&0xc7)==5 && to+4>=QS_STATE && to<QS_END+0x30) {
+        if ((code[i-1]&0xc7)==5 && to+4>=QS_STATE && to<QS_FAR+sizeof(struct qs_far)) {
             lg("QSSR: code at %x uses QSSR's place %x",FG_PAD+i,to);
             return 1;
         }
@@ -252,47 +303,120 @@ static int qs_fgng_overlaps(void) {
     return 0;
 }
 
+#define QS_ROUTES (sizeof qs_routes/sizeof *qs_routes)
+static int qs_put_pieces(void) {
+    unsigned placed=0;
+    while (placed<QS_PIECES && qs_put_piece(placed)) placed++;
+    return placed==QS_PIECES;
+}
+/* Writes the routes from..to-1, or leaves all of them as they were. */
+static int qs_put_routes(size_t from,size_t to,uint64_t budget) {
+    for (size_t i=from;i<to;i++) {
+        const struct qs_route *r=&qs_routes[i];
+        uint8_t next[sizeof r->after];
+        const void *value=next;
+        memcpy(next,r->after,sizeof next);
+        for (size_t f=0;f<sizeof qs_route_fixups/sizeof *qs_route_fixups;f++)
+            if (qs_route_fixups[f].route==i) {
+                const unsigned p=qs_route_fixups[f].piece;
+                uint32_t by=qs_moved(p);
+#ifdef FG_PAD
+                if (qs_far_state==FAR_WAITING && i==QS_ROUTES-1) by=qs_wait_at-qs_pieces[p].home;
+#endif
+                qs_shift(next+qs_route_fixups[f].at,by);
+            }
+        if (qs_is_pool(i)) value=&budget;
+        if ((!qs_is_pool(i) || r->size==sizeof budget) && qs_put(g_base+r->site,value,r->size)) continue;
+        /* Include the attempted write: its readback may have failed. */
+        for (size_t j=i+1;j>from && !g_own_gone;j--) {
+            const struct qs_route *back=&qs_routes[j-1];
+            if (!qs_put(g_base+back->site,qs_expected(j-1),back->size))
+                lg("QSSR: failed restoring %x",back->site);
+        }
+        return 0;
+    }
+    return 1;
+}
+#ifdef FG_PAD
+static int qs_put_waiting(void) {
+    uint8_t code[sizeof qs_wait_code];
+    struct qs_far words={0};
+    memcpy(&words.map,&qs_far_map,sizeof words.map);
+    memcpy(code,qs_wait_code,sizeof code);
+    for (size_t i=0;i<sizeof qs_wait_fixups/sizeof *qs_wait_fixups;i++)
+        qs_shift(code+qs_wait_fixups[i],QS_PM4-qs_wait_at);
+    return qs_put(g_base+QS_FAR,&words,sizeof words) && qs_put(g_base+qs_wait_at,code,sizeof code);
+}
+#endif
 static int qs_publish(const struct qs_state *state) {
     static const uint8_t blank_state[sizeof *state]={0};
     if (!qs_available || output_index((int)state->output_lines)<0) return 0;
     const uint64_t share=qs_stock_budget()-((uint64_t)qs_pool_mib(state)<<20);
-    uint64_t budget;
     if (game_stop()) return 0;
     int ok=0;
     if (qs_early() && qs_original() &&
         qs_matches(g_base+QS_STATE,blank_state,sizeof blank_state) && !qs_fgng_overlaps() && qs_place() &&
         qs_put(g_base+QS_STATE,state,sizeof *state)) {
-        size_t i=0;
-        unsigned placed=0;
-        while (placed<QS_PIECES && qs_put_piece(placed)) placed++;
-        budget=qs_budget-share;
-        for (;placed==QS_PIECES && i<sizeof qs_routes/sizeof *qs_routes;i++) {
-            const struct qs_route *r=&qs_routes[i];
-            uint8_t next[sizeof r->after];
-            const void *value=next;
-            memcpy(next,r->after,sizeof next);
-            for (size_t f=0;f<sizeof qs_route_fixups/sizeof *qs_route_fixups;f++)
-                if (qs_route_fixups[f].route==i)
-                    qs_shift(next+qs_route_fixups[f].at,qs_moved(qs_route_fixups[f].piece));
-            if (qs_is_pool(i)) {
-                if (r->size!=sizeof budget) break;
-                value=&budget;
-            }
-            if (!qs_put(g_base+r->site,value,r->size)) break;
-        }
-        ok=(i==sizeof qs_routes/sizeof *qs_routes);
-        if (!ok && placed==QS_PIECES) {
-            /* Include the attempted write: its readback may have failed. */
-            for (size_t j=i+1;j>0 && !g_own_gone;j--) {
-                const struct qs_route *r=&qs_routes[j-1];
-                if (!qs_put(g_base+r->site,qs_expected(j-1),r->size))
-                    lg("QSSR: failed restoring %x",r->site);
-            }
-        }
+#ifdef FG_PAD
+        /* The memory budget has to be lowered now. The rest follows with the adapter. */
+        if (qs_far_state==FAR_WAITING)
+            ok=qs_put_waiting() && qs_put_routes(QS_POOL_START,QS_ROUTES,qs_budget-share);
+        else
+#endif
+        ok=qs_put_pieces() && qs_put_routes(0,QS_ROUTES,qs_budget-share);
     }
     game_cont();
     return ok;
 }
+
+#ifdef FG_PAD
+/* The game is in the waiting code. Put the adapter in the block, or where it still fits,
+   and let the game go on. Without a place for it the game starts as if QSSR was not there. */
+static void qs_far_tick(void) {
+    struct qs_far words;
+    if (qs_read(g_base+QS_FAR,&words,sizeof words) || !words.mapped) return;
+    const int block=words.mapped==g_base+QS_BLOCK && own_take();
+    int placed=0,ok=0;
+    if (!block) lg("QSSR: no block for its code (%llx)",(unsigned long long)words.mapped);
+    if (game_stop()) return;
+    if (block) {
+        uint32_t at=QS_BLOCK_CODE;
+        for (unsigned p=0;p<QS_PIECES;p++) {
+            qs_where[p]=at;
+            at=(at+qs_pieces[p].size+15)&~15u;
+        }
+        placed=1;
+    } else {
+        static uint8_t used[FG_PAD_END-FG_PAD];
+        placed=!qs_read(g_base+FG_PAD,used,sizeof used) && qs_fit_try(used,0,QS_NEAR_TRIES);
+        if (!placed) qs_log_gaps(used);
+    }
+    if (placed) {
+        size_t i=0;
+        while (i<QS_POOL_START && qs_matches(g_base+qs_routes[i].site,qs_routes[i].before,qs_routes[i].size)) i++;
+        if (i<QS_POOL_START) lg("QSSR: renderer changed at %x",qs_routes[i].site);
+        else ok=qs_put_pieces() && qs_put_routes(0,QS_POOL_START,0);
+    }
+    /* The startup route is the last one. */
+    const struct qs_route *start=&qs_routes[QS_ROUTES-1];
+    uint32_t to;
+    memcpy(&to,start->before+1,4);
+    to+=start->site+5;
+    for (size_t f=0;ok && f<sizeof qs_route_fixups/sizeof *qs_route_fixups;f++)
+        if (qs_route_fixups[f].route==QS_ROUTES-1) to=qs_where[qs_route_fixups[f].piece];
+    const uint64_t go=g_base+to;
+    qs_put(g_base+QS_FAR+offsetof(struct qs_far,go),&go,sizeof go);
+    game_cont();
+    qs_far_state=ok && block ? FAR_IN_BLOCK : FAR_NO;
+    if (ok) {
+        lg("QSSR: its code is in %s",block ? "a block of its own" : "the padding");
+        return;
+    }
+    qs_installed=qs_waiting=0;
+    lg("QSSR: not activated, the game starts without it");
+    notify("QSSR skipped. No room for its code beside FGNG. See payload.log.");
+}
+#endif
 
 static int qs_exports(uint32_t module,struct qs_api *api) {
     /* Confirm the loader resolved the same eight functions we inspected. */
@@ -391,6 +515,12 @@ static void qs_start(void) {
         QS_TRACE("QSSR: %up graphics pool %u MiB, %u budget sites verified",
            state.output_lines,qs_pool_mib(&state)-(unsigned)((qs_stock_budget()-qs_budget)>>20),QS_POOL_COUNT);
     qs_waiting=qs_installed && !loaded;
+#ifdef FG_PAD
+    if (qs_installed && qs_far_state==FAR_WAITING) {
+        lg("QSSR: its code gets a block of its own when the game starts up");
+        qs_waiting=1;
+    }
+#endif
     if (!qs_installed) lg("QSSR: renderer busy or changed, no activation");
 }
 
@@ -607,8 +737,30 @@ static void qs_frame_log(const struct qs_report *r) {
 #endif
 static void qs_tick(int64_t now) {
     if (!qs_installed || (!qs_waiting && now<qs_next_check)) return;
+#ifdef FG_PAD
+    if (qs_far_state==FAR_WAITING) {
+        qs_far_tick();
+        return;
+    }
+#endif
     struct qs_report r;
     if (qs_read(g_base+QS_STATE,&r,sizeof r)) return;
+#ifdef FG_PAD
+    if (qs_far_state==FAR_IN_BLOCK) {
+        struct qs_far words;
+        if (r.phase!=QS_IDLE) {
+            qs_far_state=FAR_PROVEN;
+            if (r.linked) qs_waiting=0;     /* the module was there already */
+            if (!own_proven()) lg("Own block: proof mark not written");
+        } else if (!qs_read(g_base+QS_FAR,&words,sizeof words) && words.left) {
+            qs_far_state=FAR_NO;
+            qs_waiting=0;
+            lg("QSSR: the game did not wait for its code");
+            notify("QSSR unavailable this session. Restart GTA VI.");
+            return;
+        }
+    }
+#endif
     if (qs_waiting && r.phase==QS_LINKING && r.module>0 && !r.linked) {
         /* Publish the API only after all eight exports pass validation. */
         struct qs_api api={0};
