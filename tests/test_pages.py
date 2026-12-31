@@ -26,14 +26,14 @@ def sequence(name):
     body=abi.split(' '+name+'[] = {')[1].split('};')[0]
     return [int(n,16) for n in re.findall('0x[0-9a-f]+',body)]
 
-def verify(shared):
+def verify(shared,fgng=False):
     u=uc.Uc(uc.UC_ARCH_X86,uc.UC_MODE_64)
     u.mem_map(base,0xe840000)
     u.mem_map(stack,0x10000)
-    name='both' if shared else 'solo'
+    name='both' if shared else 'fgng' if fgng else 'solo'
     dump=(root/'src/obj'/(name+'.bin')).read_bytes()
     u.mem_write(base+0xe800000,dump[:0x40000])
-    u.mem_write(base+0xe6e0000,dump[0x40000:])
+    u.mem_write(base+0xe6e0000,dump[0x40000:0x44000])
     def read(addr,fmt):
         return struct.unpack('<'+fmt,u.mem_read(addr,struct.calcsize('<'+fmt)))[0]
     def q(addr): return read(addr,'Q')
@@ -51,8 +51,17 @@ def verify(shared):
     start=base+V['start']
     u.mem_write(full,b'\xc3')
     u.mem_write(add,b'\xc3')
-    u.mem_write(start,bytes(sequence('visit_site')))
-    u.mem_write(base+V['lookup'],bytes(sequence('lookup_site')))
+    if fgng:
+        # FGNG's hooks and code. The game goes on after the lookup's first 8 bytes:
+        # its answer here is 0x7777, its page call's 0x5555.
+        u.mem_write(base+0x8ec9300,dump[0x44000:0x46d00])
+        u.mem_write(base+V['lookup'],dump[0x46d00:0x46d08])
+        u.mem_write(start,dump[0x46d08:0x46d0d])
+        u.mem_write(base+V['lookup']+8,bytes.fromhex('b877770000415e415f5dc3'))
+        u.mem_write(full,bytes.fromhex('b855550000c3'))
+    else:
+        u.mem_write(start,bytes(sequence('visit_site')))
+        u.mem_write(base+V['lookup'],bytes(sequence('lookup_site')))
     def collect(u,addr,size,data):
         ctx,row=u.reg_read(x.UC_X86_REG_RDI),u.reg_read(x.UC_X86_REG_RSI)
         assert d(ctx+16)==page
@@ -65,6 +74,13 @@ def verify(shared):
     def label(key):
         u.reg_write(x.UC_X86_REG_RSI,key)
         obj=call(base+V['lookup'])
+        # Take the text as the game does, through the object's own functions.
+        for i in range(8):
+            u.reg_write(x.UC_X86_REG_RDI,obj)
+            u.reg_write(x.UC_X86_REG_RDX,stack+0x800)
+            put(stack+0x818,'Q',0)
+            answer=call(q(q(obj)+8*i))
+            assert answer==(i==2) and q(stack+0x818)==(q(obj+8) if i==2 else 0),(i,answer)
         return bytes(u.mem_read(q(obj+8),144)).split(b'\0')[0].decode('ascii')
     def option(index):
         # Look up the key through the native two-group table, then run
@@ -85,6 +101,13 @@ def verify(shared):
         assert option(i)==0xabc000+i
     for key in sequence('le_keys') if shared else []:
         assert label(key)
+    if fgng:            # a key that is nobody's still reaches the game, registers kept
+        for r,v in ((x.UC_X86_REG_RBP,0x11),(x.UC_X86_REG_R14,0x22),(x.UC_X86_REG_R15,0x33)): u.reg_write(r,v)
+        for key in (0x12345678,menu.joaat('vip_qssr_input')):
+            u.reg_write(x.UC_X86_REG_RSI,key)
+            assert (call(base+V['lookup'])==0x7777)==(key==0x12345678)
+            assert [u.reg_read(r) for r in (x.UC_X86_REG_RBP,x.UC_X86_REG_R14,x.UC_X86_REG_R15)]==[0x11,0x22,0x33]
+            assert u.reg_read(x.UC_X86_REG_RSP)==stack+0xf010
     counts=[]
     for page in (0xf2c8edfe,menu.joaat('leonida_page_play'),0x8cb118f1,0x8cb118f1):
         pending=[]
@@ -93,6 +116,8 @@ def verify(shared):
         u.reg_write(x.UC_X86_REG_RSP,stack+0xf000)
         u.emu_start(start,start+5,count=5000)
         assert u.reg_read(x.UC_X86_REG_RIP)==start+5
+        if fgng:
+            assert u.reg_read(x.UC_X86_REG_RSP)==stack+0xf000 and u.reg_read(x.UC_X86_REG_RAX)==0x5555
         seen=[]
         for obj in pending:
             loc=field(obj,V['f_loc'])
@@ -104,24 +129,25 @@ def verify(shared):
                     assert label(d(loc+8))=='Upscaling' and desc
                     record=struct.unpack('<20I',u.mem_read(loc,80))
                     row=len(seen)-1
-                    assert record[6]==[0,2,2,1][row]
+                    assert record[6]==[0,2,2,1,0][row]
                     if row in (1,2):
                         assert record[7]==0x70000001 and '1 =' not in desc
-                        lo,hi=(14,21) if row==1 else (22,23)
+                        lo,hi=(14,22) if row==1 else (23,25)
                         assert record[10:15]==(lo,hi,1,lo,hi)
                         names=[label(option(i)) for i in range(lo,hi+1)]
-                        assert names==(['1440p','1112p','1080p','960p','900p','846p','720p','480p']
-                                       if row==1 else ['1440p','2160p']),names
+                        assert names==(['1440p','1112p','1080p','1008p','960p','900p','846p','720p','480p']
+                                       if row==1 else ['1440p','1800p','2160p']),names
                         value=d(base+0xe826000+4*row)
                         assert label(option(value))==('1112p' if row==1 else '1440p')
         if page==0x8cb118f1:
-            assert seen==['QSSR','QSSR Input','QSSR Output','QSSR Sharpness'],seen
+            assert seen==['QSSR','QSSR Input','QSSR Output','QSSR Sharpness','QSSR Sharp Textures'],seen
         else:
             assert not any('QSSR' in s for s in seen)
         counts.append(len(seen))
-    assert counts==([47,18,4,4] if shared else [0,0,4,4]),counts
+    assert counts==([47,18,5,5] if shared else [0,0,5,5]),counts
     print(name,'LEONIDA, PLAY, Display, reopened Display:',counts)
 
 if __name__=='__main__':
     verify(False)
+    if ver=='01.003.001': verify(False,True)
     if '--shared' in sys.argv: verify(True)

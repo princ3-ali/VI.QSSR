@@ -192,16 +192,39 @@ def build_version(ver, text=None, *, debug=False, live_input=False):
     flags=['-fomit-frame-pointer','-mpopcnt']
     if debug: flags.append('-DVI_QSSR_DEBUG')
     if live_input: flags.append('-DVI_QSSR_LIVE_INPUT')
-    blob,symbols=compile_device('qssr',code,limit,here,work,game_dir,'-Oz',*flags)
+    blob,symbols,(code_pieces,code_fixups)=compile_device('qssr',code,limit,here,work,game_dir,'-Oz',*flags)
     # Keep the packet validator separate from the startup adapter. The
     # space between them belongs to another Leonida setting.
     script=script.replace('ENTRY(qs_after_pool)','ENTRY(qs_apply)').replace(hex(code)+';',hex(pm4)+';')
     script+=f"qs_attempt = {symbols['qs_attempt']:#x};\n"
     script+=f"qs_snapshot = {symbols['qs_snapshot']:#x};\n"
+    script+=f"qs_apply_upscaled = {symbols['qs_apply_upscaled']:#x};\n"
     (work/'qssr_pm4.ld').write_text(script)
-    packets,helper=compile_device('qssr_pm4',pm4,pm4_end,here,work,game_dir,'-Oz','-fomit-frame-pointer','-fno-inline-functions')
+    packets,helper,(pm4_pieces,pm4_fixups)=compile_device('qssr_pm4',pm4,pm4_end,here,work,game_dir,'-Oz','-fomit-frame-pointer','-fno-inline-functions')
     symbols['qs_apply']=helper['qs_apply']
     entries=list(routes(spec,text,symbols,state))
+    pieces=[(pm4+at,size) for at,size in pm4_pieces]+[(code+at,size) for at,size in code_pieces]
+    def piece(a):
+        return next((i for i,(at,size) in enumerate(pieces) if at<=a<at+size),255)
+    fixups=[]
+    for at,to in pm4_fixups+code_fixups:
+        p,t=piece(at),piece(to)
+        if t!=255 and to!=pieces[t][0]:
+            raise ValueError(f'reference into the middle of a function at {at:#x}')
+        if t!=p:
+            fixups.append((p,at-pieces[p][0],t))
+    # The rel32 in each route that leads into the adapter.
+    into={spec['draw_site']:1,spec['scale_site']:1,spec['apply_site']:9,spec['resize_site']:1,spec['startup_site']:1}
+    route_fixups=[]
+    for i,(site,_,new) in enumerate(entries):
+        if site in into:
+            o=into[site]
+            to=site+o+4+struct.unpack_from('<i',new,o)[0]
+            if to not in [p[0] for p in pieces]:
+                raise ValueError(f'route {site:#x} does not lead to a function')
+            route_fixups.append((i,o,piece(to)))
+    if len(route_fixups)!=len(into):
+        raise ValueError('missing route into the adapter')
     def values(data):
         return '{'+','.join(map(str,data))+'}'
     pool_start=len(entries)-1-len(pool_sites)
@@ -223,6 +246,9 @@ def build_version(ver, text=None, *, debug=False, live_input=False):
     lines+=['};','static const uint8_t qs_packets[] = '+values(packets)+';',
             f'_Static_assert(QS_PM4=={pm4}u && QS_PM4_END=={pm4_end}u,"stale QSSR command layout");',
             'static const uint8_t qs_code[] = '+values(blob)+';',
+            'static const struct { uint32_t home; uint16_t size; } qs_pieces[] = {'+','.join('{%#xu,%d}'%p for p in pieces)+'};',
+            'static const struct { uint8_t piece; uint16_t at; uint8_t to; } qs_fixups[] = {'+','.join('{%d,%d,%d}'%f for f in fixups)+'};',
+            'static const struct { uint8_t route,at,piece; } qs_route_fixups[] = {'+','.join('{%d,%d,%d}'%f for f in route_fixups)+'};',
             f'_Static_assert(QS_CODE=={code}u && QS_LIMIT=={limit}u && QS_STATE=={state}u && QS_END=={end}u,"stale QSSR layout");']
     (work/'qssr_code.h').write_text('\n'.join(lines)+'\n')
     mode=f'verified game {ver}' if text is not None else f'source build for {ver}'

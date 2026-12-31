@@ -32,6 +32,8 @@ header = (src/'obj'/ver/'qssr_code.h').read_text()
 code = bytes(map(int,header.split('qs_code[] = {')[1].split('};')[0].split(',')))
 packets = bytes(map(int,header.split('qs_packets[] = {')[1].split('};')[0].split(',')))
 pm4 = int(re.search(r'QS_PM4==(\d+)u',header)[1])
+# --placed FILE: the bytes the host wrote for code moved around another mod.
+placed = Path(sys.argv[sys.argv.index('--placed')+1]) if '--placed' in sys.argv else None
 routes = {}
 originals = {}
 for line in header.split('qs_routes[] = {')[1].split('};')[0].splitlines():
@@ -46,8 +48,8 @@ for line in header.split('qs_routes[] = {')[1].split('};')[0].splitlines():
 def layout():
     fields = ['report.active','report.phase','report.width','report.height',
               'report.input','report.sharpness','report.input_scale','report.frames','report.skipped','report.requested',
-              'report.snapshots','report.bypasses','report.retained','report.launches','report.aux_frames','report.dirty',
-              'api.dispatch','context','input_lines','output_lines','input_scale']
+              'report.snapshots','report.bypasses','report.retained','report.launches','report.aux_frames','report.dirty','report.low_off','report.sharp',
+              'api.dispatch','context','input_lines','output_lines','input_scale','output_scale']
     with TemporaryDirectory() as directory:
         exe = Path(directory)/'layout.exe'
         c = Path(directory)/'layout.c'
@@ -85,7 +87,7 @@ def exposure():
 def check(base, offsets, iw, ih, oh):
     ow=oh*16//9
     input_bits=struct.unpack('<I',struct.pack('<f',ih/2160))[0]
-    output_bits=struct.unpack('<I',struct.pack('<f',oh/2160))[0]
+    output_bits=struct.unpack('<I',struct.pack('<f',oh/2160))[0]+(oh==1800)
     u=uc.Uc(uc.UC_ARCH_X86,uc.UC_MODE_64)
     mapped=set()
 
@@ -119,10 +121,15 @@ def check(base, offsets, iw, ih, oh):
     end=top+0x3000
     put(top-0x10000,bytes(0x14000))
     put(state,bytes(528))
-    put(base+offsets['code'],code)
-    put(base+pm4,packets)
-    for rva,block in routes.items():
-        put(base+rva,block)
+    if placed:
+        for line in placed.read_text().splitlines():
+            rva,byte=(int(v,16) for v in line.split())
+            put(base+rva,bytes([byte]))
+    else:
+        put(base+offsets['code'],code)
+        put(base+pm4,packets)
+        for rva,block in routes.items():
+            put(base+rva,block)
     write(base+V['def_scale'],'f',2/3)
     write(base+V['provider'],'Q',view)
     write(base+V['lod_mode'],'II',1,0)
@@ -154,7 +161,7 @@ def check(base, offsets, iw, ih, oh):
     other = 960 if ih==480 else 480
     other_bits = struct.unpack('<I',struct.pack('<f',other/2160))[0]
     initial,requested = ((other,other_bits),(ih,input_bits)) if live_input else ((ih,input_bits),(other,other_bits))
-    for f,v in [('report.input',initial[0]),('report.input_scale',initial[1]),('output_lines',oh),
+    for f,v in [('report.input',initial[0]),('report.input_scale',initial[1]),('output_lines',oh),('output_scale',output_bits),
                 ('input_lines',requested[0]),('input_scale',requested[1])]:
         write(state+offsets[f],'I',v)
     write(state+offsets['api.dispatch'],'Q',submit)
@@ -200,9 +207,10 @@ def check(base, offsets, iw, ih, oh):
         if addr==taa:
             assert (a,b)==(out,view) and get(c+61,'B')==(int(previous),)
             assert get(c,'6Q')==get(raw,'6Q')
+            assert get(view+0xa8,'I')==(1 if entering and detail and iw<ow else 2,)
             write(a,'7Q',*outputs)
-            write(gpu,'12I',*stock)
-            write(cmd+16,'Q',gpu+48)
+            write(gpu,f'{len(stock)}I',*stock)
+            write(cmd+16,'Q',gpu+start)
             u.reg_write(x.UC_X86_REG_RAX,out)
         elif addr==rec:
             assert c==raw and a<top and b!=view
@@ -230,11 +238,11 @@ def check(base, offsets, iw, ih, oh):
             assert get(c,'4Q')==tuple(tex) and get(c+104,'I')==((11 if sharp else 3),)
             assert get(c+108,'f')==(sharp,)
             if problem!='empty':
-                write(gpu+48,'6I',0xc0031000 if problem=='padding' else 0xc0031502,
+                write(gpu+start,'6I',0xc0031000 if problem=='padding' else 0xc0031502,
                       32,24,1,1,0xeff91000)
-                write(cmd+16,'Q',gpu+48+49152)
+                write(cmd+16,'Q',gpu+start+49152)
                 if problem=='roll':
-                    write(cmd,'Q',gpu+48)
+                    write(cmd,'Q',gpu+start)
             u.reg_write(x.UC_X86_REG_RAX,int(problem=='error'))
         else:
             assert addr==dims
@@ -242,6 +250,7 @@ def check(base, offsets, iw, ih, oh):
     for p in (taa,rec,submit,dims,copy):
         u.hook_add(uc.UC_HOOK_CODE,event,begin=p,end=p)
     previous=drawing=False
+    latched=initial[1]      # the input size of the last rebuild
     frames=0
     active=0
     bypasses=0
@@ -260,12 +269,21 @@ def check(base, offsets, iw, ih, oh):
             u.reg_write(rsp,top)
             u.emu_start(base+V['resize_site'],base+V['resize_site']+5,count=200)
             assert calls==[dims]
+            latched=input_bits
             calls.clear()
         write(top-8,'Q',end)
         u.reg_write(rsp,top-8)
         u.reg_write(regs[0],view)
         u.emu_start(base+V['scale_site'],end,count=200)
         assert get(view+144,'2I')==((input_bits,output_bits) if enabled else (0x3f2aaaab,0x3f2aaaab))
+        assert u.reg_read(rsp)==top
+        write(state+offsets['report.low_off'],'B',1)
+        write(top-8,'Q',end)
+        u.reg_write(rsp,top-8)
+        u.reg_write(regs[0],view)
+        u.emu_start(base+V['scale_site'],end,count=200)
+        assert get(view+144,'2I')==((input_bits,output_bits) if enabled else (latched,latched))
+        write(state+offsets['report.low_off'],'B',0)
         assert u.reg_read(rsp)==top
         write(tex[1],'I',12 if problem=='alias' else 13)
         outputs=(target,101,102,103,104,105,override)
@@ -278,22 +296,34 @@ def check(base, offsets, iw, ih, oh):
         write(raw+61,'B',0)
         write(cmd,'4Q',gpu,gpu+65536,gpu,gpu+65536)
         stock=[0xc0031502,(iw+7)//8,(ih+7)//8,1,1,0xc0007602,0x91,0xc0031502,(ow+7)//8,(oh+7)//8,1,1]
+        stock+=[0xc0064902,0x528,0x20000000,0x1230,7,99,0,3]   # GTA's own release
+        start=4*len(stock)
         if problem=='odd':
             stock[2]+=1
+        entering=enabled and problem not in ('extra','latched')
+        detail=frames%3!=1
+        write(state+offsets['report.sharp'],'B',int(detail))
+        write(view+0xa8,'I',2)     # the game's own, as after its reset
         u.reg_write(regs[1],view)
         u.emu_start(base+V['apply_site'],base+V['apply_site']+19,count=5000)
         bypass=enabled and not problem
-        entering=enabled and problem not in ('extra','latched')
         assert calls==[taa]+([rec]+([] if problem=='alias' else [submit]) if entering else [])+([copy] if bypass else []), calls
         assert u.reg_read(x.UC_X86_REG_RIP)==base+V['apply_site']+19 and u.reg_read(rsp)==top
         assert u.reg_read(x.UC_X86_REG_RAX)==out
         assert [u.reg_read(k) for k in kept]==saved
         assert get(view+88,'7Q')==get(out,'7Q')==outputs
         assert get(raw+61,'B')==(0,)
+        assert get(view+0xa8,'I')==(2,)
         if bypass:
             stock[0]=stock[7]=0xc0031000
             assert get(state+offsets['report.launches'],'I')==(1,)
-        assert get(gpu,'12I')==tuple(stock),problem
+        assert get(gpu,f'{len(stock)}I')==tuple(stock),problem
+        if entering and problem not in ('alias','empty'):
+            tail=get(gpu+start+49152-32,'8I')
+            assert get(gpu+start+49152,'I')==(0,)
+            # PSML's own commands are never changed.
+            assert get(gpu+start+20,'I')==(0xeff91000,) and tail==(0,)*8
+        put(gpu,bytes(0x10000))
         previous=bypass
         drawing=enabled and problem in ('','odd','roll','padding')
         frames+=int(drawing)
@@ -313,7 +343,7 @@ if __name__=='__main__':
     exposure()
     fields=layout()
     for address in (0x400000,0x21248000,0x4400120000):
-        for width,height in [(2560,1440),(1976,1112),(1920,1080),(1706,960),(1600,900),(1504,846),(1280,720),(853,480)]:
-            for output in (1440,2160):
+        for width,height in [(2560,1440),(1976,1112),(1920,1080),(1792,1008),(1706,960),(1600,900),(1504,846),(1280,720),(853,480)]:
+            for output in (1440,1800,2160):
                 check(address,fields,width,height,output)
-        print(f'{address:#x} all 16 size pairs, mask bindings, TAA skip, map history, live toggles and fallbacks passed')
+        print(f'{address:#x} all 27 size pairs, mask bindings, TAA skip, map history, live toggles and fallbacks passed')

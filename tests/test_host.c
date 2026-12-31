@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
+#include <stdlib.h>
 #ifdef _MSC_VER
 typedef int pid_t;
 #endif
@@ -28,11 +29,24 @@ static enum qs_module_result qs_verify_module(const char *path,size_t n,const ui
     return result;
 }
 static uint64_t g_base;
-static unsigned char packets[QS_PM4_END-QS_PM4], arena[QS_LIMIT-QS_CODE], state[QS_END-QS_STATE], bytes[42][19];
+#ifdef FG_PAD
+static unsigned char pad[FG_PAD_END-FG_PAD];
+#define packets (pad+(QS_PM4-FG_PAD))
+#define arena (pad+(QS_CODE-FG_PAD))
+#define CODE_START FG_PAD
+#else
+static unsigned char packets[QS_PM4_END-QS_PM4], arena[QS_LIMIT-QS_CODE];
+#define CODE_START QS_PM4
+#endif
+static unsigned char state[QS_END-QS_STATE], bytes[42][19];
 static uint8_t refresh[3],render_ready;
 static uint32_t current,caps;
 static uint64_t provider;
 static int refused;
+static int fgng,fg_holds;
+static uint64_t fg_magic,fg_slot;
+static void (*fg_step)(void);
+static unsigned char *route_at(uint64_t addr,size_t n);
 static int qs_read(uint64_t addr,void *data,size_t n) {
     ++reads;
     memset(data,0,n);
@@ -45,8 +59,21 @@ static int qs_read(uint64_t addr,void *data,size_t n) {
     if (addr==QS_CURRENT) memcpy(data,&current,n);
     if (addr==QS_CAPS) memcpy(data,&caps,n);
     if (addr==QS_PROVIDER) memcpy(data,&provider,n);
+#ifdef FG_LAUNCH
+    if (addr==FG_LAUNCH) memcpy(data,&fg_magic,n);
+    if (addr==FG_SLOT) memcpy(data,&fg_slot,n);
+    if (addr==FG_PAD) memcpy(data,pad,n);
+#endif
+    if (route_at(addr,n)) memcpy(data,route_at(addr,n),n);
     return 0;
 }
+/* A stand-in for FGNG: its launch writes appear while it holds the game. */
+static int64_t clock_ms;
+static int64_t now_ms(void) { return clock_ms; }
+static int fgng_running(void) { return fgng; }
+static int game_running(int pid) { (void)pid; return !fg_holds; }
+static int own_gone(int pid) { (void)pid; return g_own_gone; }
+static void usleep(unsigned us) { clock_ms+=us/1000; if (fg_step) fg_step(); }
 static int game_stop(void) { assert(!stopped); ++stops; stopped=1; return 0; }
 static void game_cont(void) { assert(stopped); stopped=0; }
 static unsigned char *at(uint64_t addr,size_t n);
@@ -59,13 +86,20 @@ static int qs_put(uint64_t addr,const void *value,size_t n) {
         return 1;
     }
     memcpy(at(addr,n),value,n);
-    if (addr>=QS_PM4) return 1;
+    if (addr>=CODE_START) return 1;
     assert(stopped);
     return ++writes!=fail;
 }
-static char selection[256];
+static char selection[256],lines_said[65536];
 static int selections;
 static void lg(const char *s,...) {
+    va_list all;
+    size_t used=strlen(lines_said);
+    va_start(all,s);
+    vsnprintf(lines_said+used,sizeof lines_said-used,s,all);
+    va_end(all);
+    used=strlen(lines_said);
+    if (used+2<sizeof lines_said) memcpy(lines_said+used,"\n",2);
     if (strncmp(s,"Selected ",9)) return;
     ++selections;
     va_list args;
@@ -94,7 +128,8 @@ static intptr_t kernel_dynlib_dlsym(int p,int h,const char *name) {
     (void)p;(void)h;assert(!strcmp(name,"sceKernelLoadStartModule") || !strcmp(name,"sceKernelUsleep") || !strcmp(name,"sceKernelAvailableDirectMemorySize"));return 1;
 }
 static intptr_t kernel_dynlib_resolve(int p,int h,const char *name) {
-    (void)p;assert(h==3);
+    (void)p;
+    assert(h==3);
     static const char *const symbols[]={"qK6Ll0jePDs","P8Nv6GNg6Ik","xzuzGRZyEtc","gSu+8EdfrVI",
                                          "+f2lu7RLR8w","TYJO30eBgDU","SRRwSchoJ8Q","PZazHznDmRk"};
     for (int i=0;i<8;i++) if (!strcmp(symbols[i],name))
@@ -110,12 +145,22 @@ static void qs_restore_choice(int index) { restored=index; }
 _Static_assert(NR==17 && QS_POOL_COUNT==10 && QS_POOL_MIB==6160 && QS_POOL_4K_MIB==6072,"review renderer changes");
 static unsigned char *at(uint64_t addr,size_t n) {
     if (addr>=QS_STATE && addr+n<=QS_END) return state+(addr-QS_STATE);
+#ifdef FG_PAD
+    if (addr>=FG_PAD && addr+n<=FG_PAD_END) return pad+(addr-FG_PAD);
+#else
     if (addr>=QS_PM4 && addr+n<=QS_PM4_END) return packets+(addr-QS_PM4);
     if (addr>=QS_CODE && addr+n<=QS_LIMIT) return arena+(addr-QS_CODE);
+#endif
     for (unsigned i=0;i<NR;i++) if (addr==qs_routes[i].site && n==qs_routes[i].size) return bytes[i];
     assert(0);return NULL;
 }
+static unsigned char *route_at(uint64_t addr,size_t n) {
+    for (unsigned i=0;i<NR;i++) if (addr==qs_routes[i].site && n==qs_routes[i].size) return bytes[i];
+    return NULL;
+}
 static void reset(void) {
+    lines_said[0]=0;
+    fgng=fg_holds=qs_beside_fgng=0; fg_magic=fg_slot=0; fg_step=NULL; clock_ms=0;
     file_result=QS_FILE_OK;
     alt_result=QS_FILE_MISSING;
     notice[0]=0;
@@ -126,27 +171,198 @@ static void reset(void) {
     memset(refresh,0,sizeof refresh);
     writes=stopped=qs_installed=live=pro=bad_symbol=fail=moved=0;
     model=1;
+#ifdef FG_PAD
+    memset(pad,0,sizeof pad);
+#else
     memset(packets,0,sizeof packets);
-    memset(arena,0,sizeof arena); memset(state,0,sizeof state); qs_last_phase=-1; qs_waiting=qs_next_check=0;
+    memset(arena,0,sizeof arena);
+#endif
+    memset(state,0,sizeof state); qs_last_phase=-1; qs_waiting=qs_next_check=0;
     for (unsigned i=0;i<NR;i++) memcpy(bytes[i],qs_routes[i].before,qs_routes[i].size);
 }
-int main(void) {
-    static const unsigned choices[]={1440,1112,1080,960,900,846,720,480};
-    static const unsigned widths[]={2560,1976,1920,1706,1600,1504,1280,853};
-    _Static_assert(QS_INPUT_COUNT==8,"review resolution presets");
-    for (unsigned i=0;i<QS_INPUT_COUNT;i++) for (unsigned k=0;k<2;k++) {
+#define SAID(text) (strstr(lines_said,text)!=NULL)
+#ifdef FG_LAUNCH
+#define FG_MAGIC 0x32484e55414c474eull
+static int fg_at;
+static void budget(uint64_t v) { for (unsigned i=0;i<QS_POOL_COUNT;i++) memcpy(bytes[QS_POOL_START+i],&v,8); }
+static uint64_t budget_of(unsigned i) { uint64_t v; memcpy(&v,bytes[QS_POOL_START+i],8); return v; }
+/* Held at 20 ms, block written, budget lowered, import hooked last, let go at 60 ms. */
+static void fg_launch(void) {
+    assert(!stopped && !writes);
+    if (clock_ms>=20 && clock_ms<60) fg_holds=1;
+    if (clock_ms>=30) fg_magic=FG_MAGIC;
+    if (clock_ms==40) budget(5212ull<<20);
+    if (clock_ms>=50) fg_slot=FG_PAD+0x40;
+    if (clock_ms>=60) fg_holds=0;
+    fg_at=(int)clock_ms;
+}
+/* Fill the padding in many ways, and check every function and reference. */
+static unsigned rnd(void) { static unsigned s=1; s=s*1103515245u+12345u; return s>>16; }
+static int fits,refused_fits,shared_fits;
+static uint32_t leads(const unsigned char *rel,uint32_t at) { int32_t v; memcpy(&v,rel,4); return at+4+(uint32_t)v; }
+static void place_once(const char *dump) {
+    static const struct { uint32_t at,size; } caves[]={FG_CAVES};
+    static unsigned char before[sizeof pad], ours[sizeof pad];
+    memcpy(before,pad,sizeof pad);
+    fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget(5212ull<<20);
+    qs_start();
+    if (!qs_installed) { ++refused_fits; assert(!writes && !memcmp(pad,before,sizeof pad)); return; }
+    ++fits;
+    memset(ours,0,sizeof ours);
+    int moved_any=0;
+    for (unsigned p=0;p<QS_PIECES;p++) {
+        moved_any|=qs_moved(p)!=0;
+        for (unsigned i=0;i<qs_pieces[p].size;i++) {
+            unsigned a=qs_where[p]-FG_PAD+i;
+            assert(a<sizeof pad && !before[a] && !ours[a]);
+            ours[a]=1;
+        }
+    }
+    for (unsigned a=0;a<sizeof pad;a++) if (!ours[a]) assert(pad[a]==before[a]);
+    int in_cave=0;
+    if (moved_any) for (unsigned c=0;c<sizeof caves/sizeof *caves;c++)
+        for (unsigned i=0;i<caves[c].size;i++) in_cave|=ours[caves[c].at-FG_PAD+i];
+    if (in_cave) {                         /* only when nothing else held it */
+        uint32_t kept[QS_PIECES];
+        memcpy(kept,qs_where,sizeof kept);
+        ++shared_fits; assert(!qs_fit(before,1,0));
+        memcpy(qs_where,kept,sizeof kept);
+    }
+    for (unsigned f=0;f<sizeof qs_fixups/sizeof *qs_fixups;f++) {
+        unsigned p=qs_fixups[f].piece,t=qs_fixups[f].to;
+        uint32_t home=qs_pieces[p].home;
+        const unsigned char *was=home>=QS_CODE ? qs_code+(home-QS_CODE) : qs_packets+(home-QS_PM4);
+        uint32_t then=leads(was+qs_fixups[f].at,home+qs_fixups[f].at);
+        uint32_t now=leads(pad+(qs_where[p]-FG_PAD)+qs_fixups[f].at,qs_where[p]+qs_fixups[f].at);
+        if (t==255) assert(now==then && (then<FG_PAD || then>=FG_PAD_END));
+        else assert(then==qs_pieces[t].home && now==qs_where[t]);
+    }
+    for (unsigned f=0;f<sizeof qs_route_fixups/sizeof *qs_route_fixups;f++) {
+        unsigned r=qs_route_fixups[f].route,a=qs_route_fixups[f].at;
+        assert(leads(bytes[r]+a,qs_routes[r].site+a)==qs_where[qs_route_fixups[f].piece]);
+    }
+    if (dump && moved_any) {
+        FILE *o=fopen(dump,"w");
+        assert(o);
+        for (unsigned a=0;a<sizeof pad;a++) if (ours[a]) fprintf(o,"%x %x\n",FG_PAD+a,pad[a]);
+        for (unsigned r=0;r<NR;r++) for (unsigned i=0;i<qs_routes[r].size;i++) fprintf(o,"%x %x\n",qs_routes[r].site+i,bytes[r][i]);
+        fclose(o);
+    }
+}
+static void test_places(void) {
+    settings=(struct preferences){1,1080,1440,0,1};
+    for (int n=0;n<4000;n++) {
         reset();
-        settings=(struct preferences){0,choices[i],k?2160:1440,0};
+        for (unsigned k=rnd()%10;k;k--) {
+            unsigned size=40+rnd()%2000, at=rnd()%(sizeof pad-size);
+            memset(pad+at,0xcc,size);
+        }
+        char name[128];
+        const char *base=getenv("QSSR_PLACED");
+        if (base) snprintf(name,sizeof name,"%s.%d",base,n);
+        place_once(base && n<40 ? name : NULL);
+    }
+    printf("Code placed around other mods: %d layouts checked (%d in empty patch places), %d without room left alone\n",fits,shared_fits,refused_fits);
+    /* The first console run beside FGNG 1.0.1-lsfg4-test8 with a full padding, rebuilt from its log. */
+    static const struct { uint32_t a,b; } left[]={{0x8ECA088,0x8ECA400},{0x8ECA9D0,0x8ECABB9},{0x8ECB0C5,0x8ECB880},{0x8ECB954,0x8ECBF00}};
+    reset(); memset(pad,0xcc,sizeof pad);
+    for (unsigned i=0;i<sizeof left/sizeof *left;i++) memset(pad+(left[i].a-FG_PAD),0,left[i].b-left[i].a);
+    int before_fits=fits;
+    place_once(getenv("QSSR_PLACED") ? strcat(strcpy((char[128]){0},getenv("QSSR_PLACED")),".console") : NULL);
+    assert(fits==before_fits+1);
+    puts("The padding of the console log has room");
+    assert(fits>500 && refused_fits>50);
+}
+static void fg_never(void) { assert(!writes); }
+static void fg_too_late(void) { if (clock_ms>=100) live=1; }
+static void test_fgng(void) {
+    _Static_assert(QS_END<=0xE6E2FC0u && QS_STATE>=0xE6E2988u,"FGNG page and its tab's words");
+    _Static_assert(QS_PM4>FG_PAD && QS_LIMIT<=FG_PAD_END && QS_PM4_END<=QS_CODE,"code padding");
+    test_places();
+    for (int k=0;k<2;k++) {
+        settings=(struct preferences){1,1080,k?2160:1440,0,1};
+        reset(); fgng=1; fg_step=fg_launch; qs_start();
+        assert(qs_installed && writes==NR && fg_at==60 && !stopped);
+        for (unsigned i=0;i<QS_POOL_COUNT;i++) assert(budget_of(i)==((k?5212ull-164:5212ull-76)<<20));
+        for (unsigned i=1;i<=NR;i++) { /* a failed write puts FGNG's budget back, not the game's */
+            reset(); fgng=1; fg_step=fg_launch; fail=i; qs_start();
+            assert(!qs_installed && !stopped);
+            for (unsigned j=0;j<QS_POOL_COUNT;j++) assert(budget_of(j)==5212ull<<20);
+        }
+    }
+    settings=(struct preferences){1,1080,1440,0,1};
+    for (unsigned less=2;less<=1024;less+=2) {                 /* any share FGNG takes, seen: 512 and 1024 MiB */
+        reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget((6236ull-less)<<20); qs_start();
+        assert(qs_installed && budget_of(0)==(6236ull-less-76)<<20 && budget_of(9)==budget_of(0));
+    }
+    reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget((5724ull<<20)+4096); qs_start();
+    assert(!qs_installed && !writes);                          /* not whole pages */
+    reset(); fgng=1; fg_step=fg_never; qs_start();             /* it left this start alone */
+    assert(qs_installed && clock_ms>=FG_WAIT_MS && budget_of(0)==6160ull<<20);
+    reset(); fgng=1; fg_step=fg_too_late; qs_start();          /* the game went on meanwhile */
+    assert(!qs_installed && !writes && clock_ms<200);
+    reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget(5212ull<<20); bytes[QS_POOL_START+3][0]^=1; qs_start();
+    assert(!qs_installed && !writes);                          /* one place differs */
+    reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget(5000ull<<20); qs_start();
+    assert(!qs_installed && !writes);
+    reset(); budget(5212ull<<20); qs_start();                  /* lowered by something that is not FGNG */
+    assert(!qs_installed && !writes);
+    reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget(5212ull<<20); memset(pad,0xcc,sizeof pad); qs_start();
+    assert(!qs_installed && !writes && !stopped);              /* no room at all */
+    reset(); qs_start(); assert(qs_installed && !clock_ms);   /* no FGNG: no waiting */
+    struct qs_state s;
+    memcpy(&s,state,sizeof s); assert(!s.report.low_off);      /* without FGNG, Off stays the game's */
+    reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget(5212ull<<20); qs_start();
+    memcpy(&s,state,sizeof s); assert(qs_installed && s.report.low_off);
+    /* Launch Render Size other than As shipped: say which setting it is. */
+    reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget(5212ull<<20); bytes[3][5]^=1; qs_start();
+    assert(!qs_installed && !writes && strstr(notice,"Launch Render Size"));
+    /* FGNG code that uses one of our words: only then refused. */
+    static const struct { uint32_t to; int ours; } uses[]={{QS_STATE,1},{QS_STATE+0x1fc,1},{QS_END+0x20,1},{QS_STATE-0x100,0},{0xE6E2FC0u,0},{0xE6E2984u,0}};
+    for (unsigned i=0;i<sizeof uses/sizeof *uses;i++) {
+        reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget(5212ull<<20);
+        const uint32_t rel=uses[i].to-(FG_PAD+0x102+4);
+        pad[0x100]=0x8b; pad[0x101]=0x05; memcpy(pad+0x102,&rel,4);
+        qs_start();
+        assert(qs_installed==!uses[i].ours && !stopped && (qs_installed || !writes));
+        assert(SAID("uses QSSR's place")==uses[i].ours);
+    }
+    puts("FGNG: order, shared budget, rollback, timeout and conflicts passed");
+}
+#endif
+static void test_settings(void) {
+    static const struct { const char *text; int input,output,textures; } files[]={
+        {"",1080,1440,1},{"Input=1008p\nOutput=1800p\nSharpTextures=Off\n",1008,1800,0},
+        {"Input=1000p\nOutput=1620p\nSharpTextures=On\nOffSize=1440p\nDynamicInput=On\n",1080,1440,1}};
+    for (unsigned i=0;i<sizeof files/sizeof *files;i++) {
+        FILE *f=tmpfile(); assert(f); fputs(files[i].text,f); rewind(f);
+        struct preferences p=read_settings(f); fclose(f);
+        assert(p.input==files[i].input && p.output==files[i].output && p.textures==files[i].textures);
+    }
+}
+int main(void) {
+    test_settings();
+    static const unsigned choices[]={1440,1112,1080,1008,960,900,846,720,480};
+    static const unsigned widths[]={2560,1976,1920,1792,1706,1600,1504,1280,853};
+    _Static_assert(QS_INPUT_COUNT==9 && QS_OUTPUT_COUNT==3,"review resolution presets");
+    for (unsigned i=0;i<QS_INPUT_COUNT;i++) for (unsigned out=1440;out<=2160;out+=360) {
+        reset();
+        settings=(struct preferences){0,choices[i],out,0,1};
         qs_start();
         struct qs_state preset;
         memcpy(&preset,state,sizeof preset);
         float multiplier;
         memcpy(&multiplier,&preset.input_scale,sizeof multiplier);
-        assert(qs_installed && preset.input_lines==choices[i] && preset.output_lines==(k?2160u:1440u));
+        assert(qs_installed && preset.input_lines==choices[i] && preset.output_lines==out);
         assert((unsigned)(3840*multiplier)==widths[i] && (unsigned)(2160*multiplier)==choices[i]);
-        assert(qs_pool_mib(&preset)==(k?6072u:6160u));
+        assert(qs_pool_mib(&preset)==(out>1440 ? 6072u : 6160u));
+        memcpy(&multiplier,&preset.output_scale,sizeof multiplier);
+        assert((unsigned)(3840*multiplier)==out*16/9 && (unsigned)(2160*multiplier)==out);
     }
-    settings=(struct preferences){0,1080,1440,0};
+#ifdef FG_LAUNCH
+    test_fgng();
+#endif
+    settings=(struct preferences){0,1080,1440,0,1};
 #ifdef VI_QSSR_DEBUG
     /* Descriptor words from the first 1080p -> 1440p console trace. */
     const uint32_t scene[]={0,0xc4700000,0x10dc1df}, output[]={0,0xc4700000,0x167c27f};
@@ -154,7 +370,7 @@ int main(void) {
     assert(qs_surface_width(output)==2560 && qs_surface_height(output)==1440);
 #endif
     struct qs_state higher={.output_lines=2160};
-    reset(); assert(!qs_publish(&(struct qs_state){.output_lines=1800}) && !writes);
+    reset(); assert(!qs_publish(&(struct qs_state){.output_lines=1620}) && !writes);
     reset(); assert(qs_publish(&higher) && writes==NR);
     for (unsigned i=QS_POOL_START;i<QS_POOL_START+QS_POOL_COUNT;i++) {
         uint64_t original, adjusted, applied;

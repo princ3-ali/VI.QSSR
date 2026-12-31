@@ -7,6 +7,7 @@ static void menu_begin(void) {
     row_value[1]=INPUT_FIRST+input_index(settings.input);
     row_value[2]=output_choice(settings.output);
     row_value[3]=settings.sharpness;
+    row_value[4]=settings.textures;
     save_at=0;
 }
 static void restore_row(int i) {
@@ -41,6 +42,10 @@ static int change(int i,uint32_t v,int64_t now) {
     case 3:
         if (v>100 || qs_set_sharpness((int)v)) return 0;
         settings.sharpness=(int)v;
+        break;
+    case 4:
+        if (v>1 || qs_set_textures((int)v)) return 0;
+        settings.textures=(int)v;
         break;
     default: return 0;
     }

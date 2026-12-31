@@ -6,7 +6,7 @@ extern __attribute__((visibility("hidden"))) union qs_view qs_taa;
 extern __attribute__((visibility("hidden"))) uintptr_t qs_provider;
 extern __attribute__((visibility("hidden"))) void qs_attempt(union qs_view *,uintptr_t *,uintptr_t);
 extern __attribute__((visibility("hidden"))) void qs_snapshot(const union qs_view *,uintptr_t);
-typedef void *(*qs_pass)(uintptr_t *,union qs_view *,uintptr_t *);
+extern __attribute__((visibility("hidden"))) void *qs_apply_upscaled(qs_pass,uintptr_t *,union qs_view *,uintptr_t *);
 
 #if __STDC_HOSTED__
 extern uintptr_t *qs_commands(void);
@@ -99,7 +99,7 @@ void *qs_apply(uintptr_t *out,union qs_view *view) {
     }
     uintptr_t *cb=qs_commands();
     uintptr_t bottom=cb[0],start=cb[2];
-    void *result=native(out,view,scene);
+    void *result=qs_apply_upscaled(native,out,view,scene);
     uintptr_t end=cb[2];
     uint32_t frames=r->frames;
     uintptr_t dest=out[6]?out[6]:out[0];

@@ -1,6 +1,6 @@
 """Display metadata for the standalone PS5 renderer."""
-INPUTS = (1440,1112,1080,960,900,846,720,480)
-OUTPUTS = (1440,2160)
+INPUTS = (1440,1112,1080,1008,960,900,846,720,480)
+OUTPUTS = (1440,1800,2160)
 DEFAULT_INPUT = 1080
 
 
@@ -27,6 +27,8 @@ def generate(folder, *, live_input=False):
         ("vip_qssr_output_desc", "Resolution after upscaling. Applies on restart."),
         ("vip_qssr_sharpness", "QSSR Sharpness"),
         ("vip_qssr_sharpness_desc", "Sharpen the QSSR image. Set to 0 to disable sharpening."),
+        ("vip_qssr_textures", "QSSR Sharp Textures"),
+        ("vip_qssr_textures_desc", "Load sharper textures. Turn off if surfaces shimmer."),
     ]
     choices = INPUTS + OUTPUTS
     rows = labels[1::2]

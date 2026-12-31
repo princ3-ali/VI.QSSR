@@ -3,9 +3,11 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #define DIR_ "src/obj"
 #define QS_SETTINGS_PATH DIR_ "/settings.txt"
+#include "data_qssr.h"
 #include "settings.h"
 #ifdef LE_FIXTURE
 #include "data_tab.h"
@@ -28,15 +30,19 @@ static int qs_put(uint64_t a,const void *p,size_t n) {
     memcpy(memory+(a-g_base),p,n);
     return ++writes!=fail;
 }
-#define lg(...) ((void)0)
+static void lg(const char *s,...) { (void)s; }
 #define notify(...) ((void)0)
 #include "menu.h"
 static int mode,busy,sharp;
 static int qs_request(int v,int64_t t) { (void)t; if (busy) return -1; mode=v; return 0; }
 static int qs_mode(void) { return mode; }
 static int qs_set_sharpness(int v) { sharp=v; return 0; }
+static int soft=-1;
+static int qs_set_textures(int v) { if (busy) return -1; soft=v; return 0; }
 #include "controls.h"
 
+#include "menu_build.h"
+#include "ownload.h"
 /* Simulated launch, with the real menu readiness and ownership logic. */
 #define OWN_MARK 0xe83f200u
 #define OWN_MAGIC 0x4b4f4b434f4c424full
@@ -46,6 +52,16 @@ static void game_cont(void) { assert(stops==1); --stops; }
 static int le_running(void) { return peer_present; }
 static int own_ensure(int pid,uint64_t base) {
     assert(pid==g_pid && base==g_base && !peer_present);
+    uint8_t code[256];
+    assert(ol_code(code)==(int)OL_BYTES);
+#ifdef FG_PAD
+    /* Wherever it is, it leads to the same places, and to its own words. */
+    static const uint32_t to[]={OL_S+8,0xe800000u,OL_S+12,OL_S,OL_S+16,OL_S+8,OL_BACK};
+    for (unsigned i=0;i<COUNT(to);i++) {
+        uint32_t tail=i==5 ? 4 : 0;       /* an immediate follows this one */
+        assert(rel_target(code+ol_rel[i].at,ol_cave+ol_rel[i].at)+tail==to[i]+(ol_rel[i].s ? ol_s-OL_S : 0));
+    }
+#endif
     ++loads;
     return 1;
 }
@@ -91,7 +107,7 @@ static void reset(void) {
     list_fixture();
     memcpy(memory+LOOKUP_SITE,lookup_site_original,sizeof lookup_site);
     memcpy(memory+VISIT_SITE,visit_site_original,sizeof visit_site);
-    settings=(struct preferences){1,1112,1440,0};
+    settings=(struct preferences){1,1112,1440,0,1};
     writes=fail=busy=sharp=tries=0; mode=1;
 }
 
@@ -164,6 +180,83 @@ static void unchanged(void) {
     assert(!memcmp(before.lookup,memory+LOOKUP_SITE,8));
     assert(!memcmp(before.visit,memory+VISIT_SITE,5));
 }
+#ifdef FG_PAD
+/* FGNG's two hooks. FGNG_MENU names its real menu code (made for 0x8EC9300, its
+   text piece first), else a stand-in of the same shape. */
+static uint32_t fg_text,fg_rows;
+static void fgng(unsigned at) {
+    memset(memory+FG_PAD,0,FG_PAD_END-FG_PAD);
+    memset(memory+QS_STATE,0,0x300);
+    uint8_t *code=memory+at;
+    const char *real=getenv("FGNG_MENU");
+    fg_text=at;
+    if (real) {
+        FILE *f=fopen(real,"rb");
+        assert(f && at==FG_PAD);
+        size_t n=fread(code,1,0x800,f);
+        fclose(f);
+        fg_rows=at+(uint32_t)strtoul(getenv("FGNG_ROWS"),NULL,16);
+        assert(n>0x400);
+    } else {
+        memcpy(code+0x20,lookup_site_original,8);
+        memset(code,0x90,0x20);
+        code[0x28]=0xe9; rel_put(code+0x29,at+0x29,LOOKUP_SITE+8);
+        static const uint8_t rows[]={0x53,0x41,0x56,0x41,0x57,0xe8,0,0,0,0,0x41,0x5f,0x41,0x5e,0x5b,0xc3};
+        fg_rows=at+0x200;
+        memcpy(code+0x200,rows,sizeof rows);
+        rel_put(code+0x206,at+0x206,game_visit());
+    }
+    memory[LOOKUP_SITE]=0xe9; rel_put(memory+LOOKUP_SITE+1,LOOKUP_SITE+1,fg_text);
+    memset(memory+LOOKUP_SITE+5,0x90,3);
+    memory[VISIT_SITE]=0xe8; rel_put(memory+VISIT_SITE+1,VISIT_SITE+1,fg_rows);
+}
+static void behind(void) {
+    static uint8_t was[FG_PAD_END-FG_PAD];
+    uint8_t sites[13];
+    const int real=getenv("FGNG_MENU")!=NULL;
+    for (unsigned at=FG_PAD;at<=FG_PAD+(real?0:0x2800);at+=0x940) {
+        reset(); fgng(at); ol_home(); loads=0;
+        memcpy(was,memory+FG_PAD,sizeof was);
+        memcpy(sites,memory+LOOKUP_SITE,8); memcpy(sites+8,memory+VISIT_SITE,5);
+        assert(menu_kind()==BEHIND_FGNG);
+        assert(!memcmp(was,memory+FG_PAD,sizeof was));
+        assert(try_open(0)==1 && loads==1 && !stops);
+        assert(ol_cave!=OL_CAVE && ol_s==FG_OL_S);
+        for (unsigned i=0;i<OL_BYTES;i++) assert(!was[ol_cave-FG_PAD+i]);
+        /* FGNG's own hooks are as it wrote them, and 8 bytes of its code changed at most. */
+        assert(!memcmp(sites,memory+LOOKUP_SITE,8) && !memcmp(sites+8,memory+VISIT_SITE,5));
+        unsigned changed=0;
+        for (unsigned i=0;i<sizeof was;i++) changed+=was[i]!=memory[FG_PAD+i];
+        assert(changed && changed<=8);
+        assert(menu_kind()==INCOMPATIBLE);        /* never twice */
+        if (at==FG_PAD && g_base==0x400000) {
+            FILE *f=fopen(DIR_ "/fgng.bin","wb");
+            assert(f);
+            fwrite(memory+0xe800000,1,0x40000,f); fwrite(memory+0xe6e0000,1,0x4000,f);
+            fwrite(memory+FG_PAD,1,FG_PAD_END-FG_PAD,f);
+            fwrite(memory+LOOKUP_SITE,1,8,f); fwrite(memory+VISIT_SITE,1,5,f);
+            assert(!fclose(f));
+        }
+        const int all=writes;
+        for (int i=1;i<all;i++) {                 /* any failed write leaves FGNG's menu whole */
+            reset(); fgng(at); ol_home(); fail=i;
+            assert(try_open(0)<0);
+            assert(!memcmp(was,memory+FG_PAD,sizeof was) && !memcmp(sites,memory+LOOKUP_SITE,8) && !memcmp(sites+8,memory+VISIT_SITE,5));
+        }
+        if (real) break;
+        /* two handoffs, or none: left alone */
+        reset(); fgng(at); memcpy(memory+at+0x100,memory+at+0x28,5); rel_put(memory+at+0x101,at+0x101,LOOKUP_SITE+8);
+        assert(menu_kind()==INCOMPATIBLE);
+        reset(); fgng(at); memory[at+0x205]=0x90;
+        assert(menu_kind()==INCOMPATIBLE);
+    }
+    ol_home();
+    reset(); fgng(FG_PAD); memset(memory+FG_PAD+0x800,0xcc,FG_PAD_END-FG_PAD-0x800); memset(memory+FG_PAD+0x400,0xcc,0x400);
+    memset(memory+FG_PAD+0x30,0xcc,0x1d0); if (!real) { memset(memory+FG_PAD+0x210,0xcc,0x1f0); assert(try_open(0)<0 && !writes); }
+    ol_home(); loads=0;
+    memset(memory+FG_PAD,0,FG_PAD_END-FG_PAD);
+}
+#endif
 static void dump(const char *path) {
     FILE *f=fopen(path,"wb");
     assert(f && fwrite(memory+0xe800000,1,0x40000,f)==0x40000);
@@ -194,7 +287,7 @@ static void check(enum menu_kind kind,const char *path) {
     refresh_options();
     refresh_options();
     assert(q(MOCK_SLOT)==published_list() && writes==trials+1);
-    assert(q(LABELS)==n+QS_LABELS && !q(ROWS+(r+4)*8));
+    assert(q(LABELS)==n+QS_LABELS && !q(ROWS+(r+QS_COUNT)*8));
     assert(!memcmp(memory+ROWS,before.block+(ROWS-0xe800000),8*r));
 #if HAS_LE_MENU
     if (kind==WITH_LE) {
@@ -209,7 +302,7 @@ static void check(enum menu_kind kind,const char *path) {
         assert(!memcmp(before.lookup,memory+LOOKUP_SITE,8) && !memcmp(before.visit,memory+VISIT_SITE,5));
     }
 #endif
-    for (int i=0;i<4;i++) {
+    for (int i=0;i<QS_COUNT;i++) {
         struct row row;
         qs_read(q(ROWS+(r+i)*8),&row,sizeof row);
         uint32_t record[20];
@@ -230,19 +323,24 @@ static void check(enum menu_kind kind,const char *path) {
         make_display(&reopened,MOCK_ID);
         assert(!memcmp(d->values,reopened.values,sizeof d->values));
     }
-    d->values[0]=0; d->values[1]=INPUT_FIRST+3; d->values[2]=OUTPUT_FIRST+1; d->values[3]=53;
+    d->values[0]=0; d->values[1]=INPUT_FIRST+4; d->values[2]=OUTPUT_FIRST+2; d->values[3]=53;
+    assert(d->values[4]==1 && ((struct row *)(memory+(q(ROWS+(r+4)*8)-g_base)))->type==0x10000);
+    d->values[4]=0;
     controls_tick(10);
+    assert(!soft && !settings.textures);
     assert(!mode && settings.input==960 && settings.output==2160 && sharp==53);
     assert(!strcmp((char *)memory+(d->texts[3].text-g_base),"QSSR Input"));
+    busy=1; d->values[4]=1; controls_tick(11); assert(!d->values[4] && !settings.textures);
+    busy=0; d->values[4]=2; controls_tick(11); assert(!d->values[4]);
     busy=1; d->values[0]=1; d->values[1]=OUTPUT_FIRST; d->values[2]=1800; d->values[3]=223;
     controls_tick(12);
-    assert(!d->values[0] && d->values[1]==INPUT_FIRST+3 && d->values[2]==OUTPUT_FIRST+1 && d->values[3]==53);
+    assert(!d->values[0] && d->values[1]==INPUT_FIRST+4 && d->values[2]==OUTPUT_FIRST+2 && d->values[3]==53);
     flush_settings();
     FILE *f=fopen(QS_SETTINGS_PATH,"r");
     assert(f);
     struct preferences p=read_settings(f);
     fclose(f);
-    assert(!p.enabled && p.input==960 && p.output==2160 && p.sharpness==53);
+    assert(!p.enabled && p.input==960 && p.output==2160 && p.sharpness==53 && !p.textures);
     writes=0;
     assert(!try_publish(kind) && !writes);
     memcpy(memory+MOCK_ROOT,before.heap,sizeof before.heap);
@@ -327,7 +425,11 @@ int main(void) {
     for (size_t b=0;b<COUNT(bases);b++) {
         g_base=bases[b];
         reset();
+        reset();
         check(ALONE,b==0 ? DIR_ "/solo.bin" : NULL);
+#ifdef FG_PAD
+        behind();
+#endif
 #ifdef LE_FIXTURE
         for (unsigned filter=0;filter<4;filter++) {
             reset();

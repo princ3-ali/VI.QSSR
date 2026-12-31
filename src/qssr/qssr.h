@@ -14,6 +14,7 @@ union qs_view {
     uint32_t w[170];
     uint8_t b[680];
 };
+typedef void *(*qs_pass)(uintptr_t *,union qs_view *,uintptr_t *);
 struct qs_requirement { uint64_t bytes, alignment, count; };
 struct qs_region { uint64_t address, bytes; };
 struct qs_shared {
@@ -74,6 +75,8 @@ struct qs_report {
     uint32_t sharpness; /* 0 disables the optional pass, otherwise 0..1 float bits */
     uint32_t command_offset; /* PSML only, relative to this command buffer */
     uint8_t dirty; /* TAA history needs a reset on the next native frame */
+    uint8_t low_off;  /* beside FGNG: Off keeps the input size */
+    uint8_t sharp;    /* sharper texture levels while QSSR is on */
 };
 struct qs_state {
     struct qs_report report;
@@ -88,7 +91,8 @@ struct qs_state {
     uint32_t start_disabled, output_lines;
     struct qs_region region;
     void *shared, *context;
-    char module[48], label[16];
+    char module[48], label[8];
+    uint32_t output_scale;
 };
 _Static_assert(offsetof(struct qs_state,input_request)%8==0, "aligned input request");
 _Static_assert(offsetof(struct qs_state,report.active)==6, "local renderer selection byte");

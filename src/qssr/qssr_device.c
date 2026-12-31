@@ -124,15 +124,25 @@ fail:
 }
 
 /* GTA's TAA renderer has separate render and resolve scales. Off reads
-   the very same constant as the original two-field broadcast. */
+   the very same constant as the original two-field broadcast, or the
+   input size beside FGNG. */
 void qs_scale(uint32_t *view) {
-    uint32_t input=qs_default_scale, output=input;
-    if (qs.report.active) {
-        input=qs.report.input_scale;
-        output=qs.output_lines==1440 ? 0x3f2aaaabu : 0x3f800000u;
-    }
+    uint32_t input=qs.report.input_scale, output=input;
+    if (qs.report.active) output=qs.output_scale;
+    else if (!qs.report.low_off || !input) input=output=qs_default_scale;
     view[36]=input;
     view[37]=output;
+}
+
+/* GTA picks the texture bias during apply. Request Auto for this call only, and
+   only for a scene below the output size. As in VI.QSSR b12. */
+void *qs_apply_upscaled(qs_pass native,uintptr_t *out,union qs_view *view,uintptr_t *scene) {
+    uint32_t mode=view->w[42]; /* +0xa8: 0 off, 1 auto, 2 manual */
+    int adjust=qs.report.sharp && mode<=2 && view->w[17] && view->w[17]<view->w[19];
+    if (adjust) view->w[42]=1;
+    void *result=native(out,view,scene);
+    if (adjust) view->w[42]=mode;
+    return result;
 }
 
 static void qs_begin(void) {
@@ -149,7 +159,7 @@ static void qs_begin(void) {
         qs.report.canvas_w=cw; qs.report.canvas_h=ch;
         qs.report.input_pair=qs.input_request;
         if (qs.input_lines<480 || qs.input_lines>1440 || !qs.input_scale ||
-            (h!=1440 && h!=2160) || ch>2160 || cw>3840 ||
+            h<1440 || h>2160 || !qs.output_scale || ch>2160 || cw>3840 ||
             (ch && ch<h) || (cw && cw<w)) {
             qs.report.error=-2;
             return;

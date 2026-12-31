@@ -35,6 +35,10 @@ static uint32_t qs_float_bits(float v) {
     memcpy(&bits,&v,sizeof v);
     return bits;
 }
+/* Rounded up like the game's own 2/3, because it truncates the resulting size. */
+static uint32_t qs_output_bits(int lines) {
+    return qs_float_bits(lines/2160.0f)+(lines==1800);
+}
 static uint64_t qs_size(int index) {
     uint32_t h=qs_lines[index];
     return ((uint64_t)qs_float_bits(h/2160.0f)<<32) | h;
@@ -119,11 +123,38 @@ static int qs_early(void) {
            !qs_read(g_base+QS_PROVIDER,&provider,8) && !provider;
 }
 
+/* FGNG lowers the same ten budget values and expects to find them unchanged.
+   It goes first, and our share comes off what it left. */
+static int qs_beside_fgng;
+static uint64_t qs_budget;
+static int qs_is_pool(size_t i) { return i>=QS_POOL_START && i<QS_POOL_START+QS_POOL_COUNT; }
+static uint64_t qs_stock_budget(void) {
+    uint64_t v;
+    memcpy(&v,qs_routes[QS_POOL_START].before,sizeof v);
+    return v;
+}
+static const void *qs_expected(size_t i) {
+    return qs_is_pool(i) ? (const void *)&qs_budget : qs_routes[i].before;
+}
+static int qs_read_budget(void) {
+    const uint64_t stock=qs_stock_budget();
+    if (qs_read(g_base+qs_routes[QS_POOL_START].site,&qs_budget,sizeof qs_budget)) return 0;
+    if (qs_budget==stock) return 1;
+    /* FGNG takes 1 GiB at most, in whole 2 MiB pages. */
+    if (qs_beside_fgng && qs_budget<stock && stock-qs_budget<=(1ull<<30) && !(qs_budget&((2u<<20)-1))) return 1;
+    lg("QSSR: unknown memory budget %llx",(unsigned long long)qs_budget);
+    return 0;
+}
+
 static int qs_original(void) {
+    if (!qs_read_budget()) return 0;
     for (size_t i=0;i<sizeof qs_routes/sizeof *qs_routes;i++) {
         const struct qs_route *r=&qs_routes[i];
-        if (!qs_matches(g_base+r->site,r->before,r->size)) {
+        if (!qs_matches(g_base+r->site,qs_expected(i),r->size)) {
             lg("QSSR: incompatible renderer at %x",r->site);
+            /* Only the render size route starts with a jump. */
+            if (r->after[0]==0xe9 && qs_beside_fgng)
+                notify("QSSR skipped: set FGNG's Launch Render Size to As shipped (render=0).");
             return 0;
         }
     }
@@ -132,40 +163,129 @@ static int qs_original(void) {
 
 /* The output is fixed at launch. Keep the same budget through live Off/On. */
 static unsigned qs_pool_mib(const struct qs_state *state) {
-    return state->output_lines==2160 ? QS_POOL_4K_MIB : QS_POOL_MIB;
+    return state->output_lines==1440 ? QS_POOL_MIB : QS_POOL_4K_MIB;
+}
+
+#define QS_PIECES (sizeof qs_pieces/sizeof *qs_pieces)
+static uint32_t qs_where[QS_PIECES];
+static uint32_t qs_moved(unsigned p) { return qs_where[p]-qs_pieces[p].home; }
+static void qs_shift(uint8_t *rel,uint32_t by) {
+    uint32_t v;
+    memcpy(&v,rel,4);
+    v+=by;
+    memcpy(rel,&v,4);
+}
+static int qs_put_piece(unsigned p) {
+    uint8_t data[2048];
+    const uint32_t home=qs_pieces[p].home;
+    const size_t size=qs_pieces[p].size;
+    if (size>sizeof data) return 0;
+    memcpy(data,home>=QS_CODE && home<QS_CODE+sizeof qs_code ? qs_code+(home-QS_CODE) : qs_packets+(home-QS_PM4),size);
+    for (size_t i=0;i<sizeof qs_fixups/sizeof *qs_fixups;i++)
+        if (qs_fixups[i].piece==p)
+            qs_shift(data+qs_fixups[i].at,(qs_fixups[i].to==255 ? 0 : qs_moved(qs_fixups[i].to))-qs_moved(p));
+    return qs_put(g_base+qs_where[p],data,size);
+}
+#ifdef FG_PAD
+/* Largest function first, each into the smallest gap that holds it. */
+static int qs_fit(const uint8_t *used,int caves_too,unsigned margin) {
+    static const struct { uint32_t at,size; } caves[]={FG_CAVES};
+    enum { PAD=FG_PAD_END-FG_PAD };
+    static uint8_t taken[PAD];
+    uint8_t done[QS_PIECES]={0};
+    memset(taken,0,sizeof taken);
+    for (unsigned i=0;i<PAD;i++) if (used[i])
+        for (unsigned j=i>margin?i-margin:0;j<=i+margin && j<PAD;j++) taken[j]=1;
+    if (caves_too) for (unsigned i=0;i<sizeof caves/sizeof *caves;i++)
+        memset(taken+(caves[i].at-FG_PAD),1,caves[i].size);
+    for (unsigned n=0;n<QS_PIECES;n++) {
+        unsigned p=QS_PIECES,best=0,room=0;
+        for (unsigned i=0;i<QS_PIECES;i++)
+            if (!done[i] && (p==QS_PIECES || qs_pieces[i].size>qs_pieces[p].size)) p=i;
+        const unsigned size=qs_pieces[p].size;
+        for (unsigned a=0,b;a<PAD;a=b+1) {
+            for (b=a;b<PAD && !taken[b];b++) {}
+            const unsigned from=(a+15)&~15u;
+            if (from<b && b-from>=size && (!room || b-from<room)) best=from,room=b-from;
+        }
+        if (!room) return 0;
+        memset(taken+best,1,size);
+        qs_where[p]=FG_PAD+best;
+        done[p]=1;
+    }
+    return 1;
+}
+#endif
+/* The adapter's usual place, or beside FGNG the free padding. */
+static int qs_place(void) {
+    static const uint8_t blank_packets[sizeof qs_packets]={0};
+    static const uint8_t blank_code[sizeof qs_code]={0};
+    for (unsigned p=0;p<QS_PIECES;p++) qs_where[p]=qs_pieces[p].home;
+    if (qs_matches(g_base+QS_PM4,blank_packets,sizeof blank_packets) &&
+        qs_matches(g_base+QS_CODE,blank_code,sizeof blank_code)) return 1;
+#ifdef FG_PAD
+    static uint8_t used[FG_PAD_END-FG_PAD];
+    if (!qs_beside_fgng || qs_read(g_base+FG_PAD,used,sizeof used)) return 0;
+    static const struct { uint8_t caves,margin; } tries[]={{1,16},{1,0},{0,16},{0,0}};
+    for (unsigned t=0;t<sizeof tries/sizeof *tries;t++)
+        if (qs_fit(used,tries[t].caves,tries[t].margin)) return 1;
+    lg("QSSR: no free place for its code");
+#endif
+    return 0;
+}
+
+/* Refuse an FGNG version whose code uses our words. */
+static int qs_fgng_overlaps(void) {
+#ifdef FG_PAD
+    static uint8_t code[FG_PAD_END-FG_PAD];
+    if (!qs_beside_fgng || qs_read(g_base+FG_PAD,code,sizeof code)) return 0;
+    for (uint32_t i=2;i+4<=sizeof code;i++) {
+        int32_t rel;
+        memcpy(&rel,code+i,4);
+        const uint32_t to=FG_PAD+i+4+(uint32_t)rel;
+        if ((code[i-1]&0xc7)==5 && to+4>=QS_STATE && to<QS_END+0x30) {
+            lg("QSSR: code at %x uses QSSR's place %x",FG_PAD+i,to);
+            return 1;
+        }
+    }
+#endif
+    return 0;
 }
 
 static int qs_publish(const struct qs_state *state) {
-    static const uint8_t blank_packets[sizeof qs_packets]={0};
-    static const uint8_t blank_code[sizeof qs_code]={0};
     static const uint8_t blank_state[sizeof *state]={0};
-    if (!qs_available || (state->output_lines!=1440 && state->output_lines!=2160)) return 0;
-    const uint64_t budget=(uint64_t)qs_pool_mib(state)<<20;
+    if (!qs_available || output_index((int)state->output_lines)<0) return 0;
+    const uint64_t share=qs_stock_budget()-((uint64_t)qs_pool_mib(state)<<20);
+    uint64_t budget;
     if (game_stop()) return 0;
     int ok=0;
     if (qs_early() && qs_original() &&
-        qs_matches(g_base+QS_PM4,blank_packets,sizeof blank_packets) &&
-        qs_matches(g_base+QS_CODE,blank_code,sizeof blank_code) &&
-        qs_matches(g_base+QS_STATE,blank_state,sizeof blank_state) &&
-        qs_put(g_base+QS_PM4,qs_packets,sizeof qs_packets) &&
-        qs_put(g_base+QS_CODE,qs_code,sizeof qs_code) &&
+        qs_matches(g_base+QS_STATE,blank_state,sizeof blank_state) && !qs_fgng_overlaps() && qs_place() &&
         qs_put(g_base+QS_STATE,state,sizeof *state)) {
         size_t i=0;
-        for (;i<sizeof qs_routes/sizeof *qs_routes;i++) {
+        unsigned placed=0;
+        while (placed<QS_PIECES && qs_put_piece(placed)) placed++;
+        budget=qs_budget-share;
+        for (;placed==QS_PIECES && i<sizeof qs_routes/sizeof *qs_routes;i++) {
             const struct qs_route *r=&qs_routes[i];
-            const void *value=r->after;
-            if (i>=QS_POOL_START && i<QS_POOL_START+QS_POOL_COUNT) {
+            uint8_t next[sizeof r->after];
+            const void *value=next;
+            memcpy(next,r->after,sizeof next);
+            for (size_t f=0;f<sizeof qs_route_fixups/sizeof *qs_route_fixups;f++)
+                if (qs_route_fixups[f].route==i)
+                    qs_shift(next+qs_route_fixups[f].at,qs_moved(qs_route_fixups[f].piece));
+            if (qs_is_pool(i)) {
                 if (r->size!=sizeof budget) break;
                 value=&budget;
             }
             if (!qs_put(g_base+r->site,value,r->size)) break;
         }
         ok=(i==sizeof qs_routes/sizeof *qs_routes);
-        if (!ok) {
+        if (!ok && placed==QS_PIECES) {
             /* Include the attempted write: its readback may have failed. */
             for (size_t j=i+1;j>0 && !g_own_gone;j--) {
                 const struct qs_route *r=&qs_routes[j-1];
-                if (!qs_put(g_base+r->site,r->before,r->size))
+                if (!qs_put(g_base+r->site,qs_expected(j-1),r->size))
                     lg("QSSR: failed restoring %x",r->site);
             }
         }
@@ -190,6 +310,30 @@ static int qs_exports(uint32_t module,struct qs_api *api) {
     return 1;
 }
 
+/* FGNG stops the game for its launch writes. Wait until they are done and the
+   game runs again, so our own SIGCONT does not come first. */
+#ifndef FG_WAIT_MS
+#define FG_WAIT_MS 3000
+#endif
+static void qs_after_fgng(void) {
+#ifdef FG_LAUNCH
+    static const uint64_t magic=0x32484e55414c474eull; /* "NGLAUNH2" */
+    qs_beside_fgng=fgng_running();
+    if (!qs_beside_fgng) return;
+    for (int64_t until=now_ms()+FG_WAIT_MS;now_ms()<until && !own_gone(g_pid);usleep(1000)) {
+        uint64_t seen=0,slot=0;
+        if (!qs_read(g_base+FG_LAUNCH,&seen,sizeof seen) && seen==magic &&
+            !qs_read(g_base+FG_SLOT,&slot,sizeof slot) &&
+            slot>=g_base+FG_PAD && slot<g_base+FG_PAD_END && game_running(g_pid)) {
+            lg("FGNG is in this game. QSSR goes in after it");
+            return;
+        }
+        if (!qs_early()) break;
+    }
+    lg("FGNG is loaded but not in this game");
+#endif
+}
+
 static void qs_start(void) {
     if (!qs_available) return;
     struct qs_state state={.label="MainCTX"};
@@ -204,13 +348,11 @@ static void qs_start(void) {
     state.input_request=qs_size(qs_input_choice);
     state.report.sharpness=qs_float_bits(qs_sharpness/100.0f);
     state.output_lines=settings.output;
+    state.output_scale=qs_output_bits(settings.output);
+    state.report.sharp=(uint8_t)settings.textures;
     QS_TRACE("QSSR: %up to %up, start %s",state.input_lines,state.output_lines,state.start_disabled?"TAA":"QSSR");
     if (!qs_early()) {
         lg("QSSR: requires base PS5 before renderer selection, leaving game settings unchanged");
-        return;
-    }
-    if (!qs_original()) {
-        lg("QSSR: incompatible game or occupied reservation");
         return;
     }
     uint32_t module=0;
@@ -240,10 +382,13 @@ static void qs_start(void) {
         state.report.module=module;
         state.report.linked=1;
     }
+    /* Last: the game must not read its budget between FGNG's writes and ours. */
+    qs_after_fgng();
+    state.report.low_off=(uint8_t)qs_beside_fgng;
     qs_installed=qs_publish(&state);
     if (qs_installed)
         QS_TRACE("QSSR: %up graphics pool %u MiB, %u budget sites verified",
-           state.output_lines,qs_pool_mib(&state),QS_POOL_COUNT);
+           state.output_lines,qs_pool_mib(&state)-(unsigned)((qs_stock_budget()-qs_budget)>>20),QS_POOL_COUNT);
     qs_waiting=qs_installed && !loaded;
     if (!qs_installed) lg("QSSR: renderer busy or changed, no activation");
 }
@@ -262,6 +407,11 @@ static int qs_provider_mode(void) {
         qs_read(g_base+QS_PROVIDER,&provider,8)) return -1;
     if (current==6 && provider==g_base+QS_TAA && active<=1) return active;
     return -1;
+}
+
+static int qs_set_textures(int on) {
+    const uint8_t want=(uint8_t)on;
+    return qs_installed && !qs_put(g_base+QS_STATE+offsetof(struct qs_report,sharp),&want,1) ? -1 : 0;
 }
 
 static int qs_set_sharpness(int value) {

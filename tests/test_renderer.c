@@ -13,7 +13,7 @@ static int pro, failure, init_count, allocations, releases, submits, pad_only;
 static uintptr_t commands[4];
 uintptr_t *qs_commands(void) { return commands; }
 static uint32_t words[2048];
-static const uint32_t stock[]={
+static uint32_t stock[]={
     0xc0017602,0x35,0x999,
     0xc0031502,240,135,1,1,
     0xc0064902,0,0x20000000,0xfe00,1,7,0,0,
@@ -116,6 +116,7 @@ static void setup(int fail) {
                                context_create,context_release,dispatch}};
     qs_canvas_width=3840; qs_canvas_height=2160;
     qs.input_lines=1080; qs.input_scale=0x3f000000; qs.output_lines=1440;
+    qs.output_scale=0x3f2aaaab;
     qs_output_width=2560; qs_output_height=1440;
     init_count=allocations=releases=submits=pro=0;
     failure=fail;
@@ -145,6 +146,7 @@ static uintptr_t handle(int n) { return (uintptr_t)handles[n]; }
 static uintptr_t *const raw=stack_frame+0x3d0/8;
 static int records, fresh, override, no_callback;
 static int reset_expected, native_calls, copies;
+static uint32_t applied_mode;
 static uint32_t history[2][8];
 void qs_copy(union qs_view *view) {
     assert(view!=&qs_taa && !view->w[39] && !view->b[465]);
@@ -155,6 +157,7 @@ void qs_copy(union qs_view *view) {
 }
 static void *native_pass(uintptr_t *out,union qs_view *v,uintptr_t *in) {
     assert(v==&qs_taa && out==stack_frame && ((uint8_t *)in)[61]==reset_expected);
+    applied_mode=v->w[42];
     ++native_calls;
     memcpy(out,v->q+11,7*sizeof(uintptr_t));
     memcpy(words,stock,sizeof stock);
@@ -201,7 +204,13 @@ static void render(int record, int bypass) {
     qs_taa.b[465]=qs_taa.b[464]^1;
     unsigned count=qs.report.bypasses;
     int saved=copies;
+    const uint32_t mode=native_calls%4;
+    qs.report.sharp=native_calls/4%2;
+    const int adjust=qs.report.sharp && qs.report.active && !qs.report.error && !qs_taa.b[152] &&
+                     mode<=2 && qs_taa.w[17]<qs_taa.w[19];
+    qs_taa.w[42]=mode;
     assert(qs_apply(stack_frame,&qs_taa)==stack_frame);
+    assert(applied_mode==(adjust ? 1 : mode) && qs_taa.w[42]==mode);
     assert(native_calls==prev_native+1 && !memcmp(stack_frame,qs_taa.q+11,56));
     for (unsigned i=0;i<sizeof stock/4;i++)
         assert(words[i]==(bypass && (i==3 || i==23)?0xc0031000:stock[i]));
@@ -292,7 +301,7 @@ int main(void) {
     qs_begin();
     assert(init_count==1 && allocations==1 && qs.report.enabled);
     assert(!qs_drop());
-    const unsigned choices[]={1440,1112,1080,960,900,846,720,480};
+    const unsigned choices[]={1440,1112,1080,1008,960,900,846,720,480};
     /* A display reset must leave the startup input alone in the default build. */
     setup(0);
     qs_after_pool();
@@ -315,12 +324,13 @@ int main(void) {
     }
     assert(!qs_drop());
     resized=0;
-    for (unsigned i=0;i<sizeof choices/sizeof *choices;i++) for (unsigned out=1440;out<=2160;out+=720) {
+    for (unsigned i=0;i<sizeof choices/sizeof *choices;i++) for (unsigned out=1440;out<=2160;out+=360) {
         setup(0);
         unsigned in=choices[i];
         float scale=in/2160.0f;
         memcpy(&qs.input_scale,&scale,sizeof scale);
         qs.input_lines=in; qs.output_lines=out;
+        qs.output_scale=out==1440 ? 0x3f2aaaab : out==1800 ? 0x3f555556 : 0x3f800000;
         qs_output_width=out*16/9; qs_output_height=out;
         qs_after_pool();
         qs_scale(qs_taa.w);
@@ -351,7 +361,15 @@ int main(void) {
     assert(!copies && qs.report.snapshot_status==2);
     raw[0]=handle(1); raw[1]=handle(2); raw[5]=handle(3);
     assert(qs.report.phase==QS_STANDBY && allocations==1);
+    /* Off beside FGNG: the TAA renders and resolves at the input size. */
+    qs.report.low_off=1;
+    qs_scale(qs_taa.w);
+    assert(lines(qs_taa.w[36])==1080 && lines(qs_taa.w[37])==1080);
+    qs.report.input_scale=0; qs_scale(qs_taa.w); qs.report.input_scale=0x3f000000;
+    assert(qs_taa.w[36]==qs_default_scale && qs_taa.w[37]==qs_default_scale);
+    qs.report.low_off=0;
     int off=0,on=1;
+    _Static_assert(offsetof(struct qs_frame,constants)+14*4==104,"PSML option bits");
     for (int i=0;i<4;i++) {
         override=i&1;
         qs.report.requested=1;
@@ -438,6 +456,27 @@ int main(void) {
     render(1,1);
     failure=QS_DISPATCH;
     render(1,0); render(0,0);
+    /* Texture bias: not after an error, in a pause, at equal sizes or with the row off. */
+    {
+        const struct qs_state kept=qs;
+        const union qs_view view=qs_taa;
+        static const struct { int sharp,active,error,aux; uint32_t w,want; } bias[]={
+            {1,1,0,0,1920,1},{0,1,0,0,1920,0},{1,0,0,0,1920,0},{1,1,5,0,1920,0},{1,1,0,1,1920,0},
+            {1,1,0,0,2560,0},{1,1,0,0,0,0}};
+        failure=0;
+        for (unsigned i=0;i<sizeof bias/sizeof *bias;i++) {
+            qs.report.sharp=(uint8_t)bias[i].sharp; qs.report.active=(uint8_t)bias[i].active;
+            qs.report.error=bias[i].error; qs_taa.b[152]=(uint8_t)bias[i].aux;
+            qs_taa.w[17]=bias[i].w; qs_taa.w[42]=0;
+            reset_expected=qs.report.dirty;
+            qs.api.dispatch=NULL; raw[5]=0;
+            qs_apply(stack_frame,&qs_taa);
+            assert(applied_mode==bias[i].want && !qs_taa.w[42]);
+            raw[5]=handle(3);
+        }
+        qs=kept; qs_taa=view;
+        failure=QS_DISPATCH;
+    }
     assert(qs.report.frames==16 && submits==18 && qs.report.phase==QS_DISPATCH);
     assert(qs.report.bypasses==15 && qs.report.skipped==15);
     failure=QS_RELEASE;

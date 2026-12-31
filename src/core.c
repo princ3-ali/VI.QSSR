@@ -27,11 +27,15 @@ extern void notify(const char *fmt, ...);
 extern int64_t now_ms(void);
 extern int64_t gta_age_ms(void);
 extern int le_running(void);
+extern int fgng_running(void);
+extern int game_running(pid_t pid);
 
 static uint64_t g_base;
 static pid_t g_pid;
 static int g_late, qs_available;
 
+static int qs_read(uint64_t addr, void *data, size_t n);
+static int qs_matches(uint64_t addr, const void *data, size_t n);
 #include "platform.h"
 #include "settings.h"
 
@@ -79,6 +83,7 @@ static void run_core(pid_t pid, uint64_t base, uint64_t cr3) {
     g_base=base;
     g_late=gta_age_ms()>=10000;
     g_own=g_own_gone=g_own_mapped=g_own_claimed=g_ol_taken=0;
+    ol_home();
     int64_t until=now_ms()+3000;
     while (!g_late && now_ms()<until && !own_gone(pid) && !qs_early()) {
         uint8_t selected=0;

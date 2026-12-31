@@ -1,9 +1,5 @@
 /* GTA VI 01.003.001 menu storage and lifetime checks from Leonida Enhanced 3.3.0. */
-static int hexb(const char *h, uint8_t *o, int max) {
-    int n = 0; unsigned v;
-    while (h[0] && h[1] && n < max && sscanf(h, "%2x", &v) == 1) { o[n++] = (uint8_t)v; h += 2; }
-    return n;
-}
+#include "ownload.h"
 #define OWN_RVA   0xE800000u
 #define OWN_SZ    0x40000u
 #define OWN_TEST  0xE83F000u                  /* exec test stub (13 B), its counter at +0x100 (last page of the block) */
@@ -41,36 +37,36 @@ static int own_site_write(pid_t pid, uint64_t a, const void *b, size_t n) {
    0 = the game ran it (*res = rax), else OWN_LATER / OWN_NEVER / OWN_HUNG */
 static int own_load(pid_t pid, uint64_t base, uint64_t mm, uint32_t prot, uint64_t *res) {
     uint8_t cave[sizeof OL_HEX / 2], cur[sizeof cave], site[7];
-    int n = hexb(OL_HEX, cave, sizeof cave);
-    uint8_t jmp[7] = { 0xe9, 0, 0, 0, 0, 0x90, 0x90 }; int32_t rel = (int32_t)(OL_CAVE - (OL_SITE + 5)); memcpy(jmp + 1, &rel, 4);
+    int n = ol_code(cave);
+    uint8_t jmp[7] = { 0xe9, 0, 0, 0, 0, 0x90, 0x90 }; int32_t rel = (int32_t)(ol_cave - (OL_SITE + 5)); memcpy(jmp + 1, &rel, 4);
     if (phys_rw(base + OL_SITE, site, 7, 0)) { lg("Own block: pad site %x not readable", OL_SITE); return OWN_LATER; }
     if (memcmp(site, OL_ORIG, 7) && memcmp(site, jmp, 7)) {   /* our jump: an earlier try could not put the site back */
         lg("Own block: pad site %x is not original (Gyro aim or another tool is there): the loader cannot go in", OL_SITE); return OWN_NEVER;
     }
-    if (phys_rw(base + OL_CAVE, cur, (size_t)n, 0)) { lg("Own block: loader cave %x not readable", OL_CAVE); return OWN_LATER; }
-    for (int i = 0; i < n; i++) if (cur[i] && cur[i] != cave[i]) { lg("Own block: loader cave %x not free", OL_CAVE); g_ol_taken = 1; return OWN_NEVER; }
+    if (phys_rw(base + ol_cave, cur, (size_t)n, 0)) { lg("Own block: loader cave %x not readable", ol_cave); return OWN_LATER; }
+    for (int i = 0; i < n; i++) if (cur[i] && cur[i] != cave[i]) { lg("Own block: loader cave %x not free", ol_cave); g_ol_taken = 1; return OWN_NEVER; }
     struct { uint64_t fn; uint32_t req, prot; uint64_t res; } st = { mm, 0, prot, 0 };
     uint32_t req = 1;
     if (own_gone(pid)) return OWN_LATER;
-    if (phys_rw(base + OL_CAVE, cave, (size_t)n, 1) || phys_rw(base + OL_S, &st, sizeof st, 1) ||
-        phys_rw(base + OL_S + 8, &req, 4, 1)) { lg("Own block: loader write failed"); return OWN_LATER; }
+    if (phys_rw(base + ol_cave, cave, (size_t)n, 1) || phys_rw(base + ol_s, &st, sizeof st, 1) ||
+        phys_rw(base + ol_s + 8, &req, 4, 1)) { lg("Own block: loader write failed"); return OWN_LATER; }
     if (own_site_write(pid, base + OL_SITE, jmp, 7)) {
         int e = errno;                                         /* the failed write's, not the restore's */
         if (own_gone(pid)) return OWN_LATER;
         own_site_write(pid, base + OL_SITE, OL_ORIG, 7); lg("Own block: pad site write failed (errno %d)", e); return OWN_LATER;
     }
     int64_t t0 = now_ms();
-    while (now_ms() - t0 < 5000 && !own_gone(pid) && !phys_rw(base + OL_S + 8, &req, 4, 0) && req != 2) usleep(10000);
+    while (now_ms() - t0 < 5000 && !own_gone(pid) && !phys_rw(base + ol_s + 8, &req, 4, 0) && req != 2) usleep(10000);
     if (own_gone(pid)) return OWN_LATER;
     if (own_site_write(pid, base + OL_SITE, OL_ORIG, 7)) lg("Own block: pad site not put back (the loader stays idle there)");
     usleep(100000);                                            /* let threads already inside get out */
-    if (own_gone(pid) || phys_rw(base + OL_S + 8, &req, 4, 0)) return OWN_LATER;
-    if (req == 1) { uint32_t z = 0; phys_rw(base + OL_S + 8, &z, 4, 1); }
+    if (own_gone(pid) || phys_rw(base + ol_s + 8, &req, 4, 0)) return OWN_LATER;
+    if (req == 1) { uint32_t z = 0; phys_rw(base + ol_s + 8, &z, 4, 1); }
     if (req != 2) {
         lg("Own block: the pad thread did not run the loader (state %u, %lld ms)", req, (long long)(now_ms() - t0));
         return req == 3 ? OWN_HUNG : OWN_LATER;               /* 3 = taken, not finished: its result may still come */
     }
-    phys_rw(base + OL_S + 16, res, 8, 0);
+    phys_rw(base + ol_s + 16, res, 8, 0);
     lg("Own block: pad thread called %llx (prot %u) -> %llx (%lld ms)", (unsigned long long)mm, prot, (unsigned long long)*res, (long long)(now_ms() - t0));
     return 0;
 }
@@ -127,10 +123,10 @@ static int own_ensure(pid_t pid, uint64_t base) {
         } else {
             if (g_own_claimed) {                      /* the last try's mmap call was still running: its result now */
                 uint32_t req = 0;
-                if (phys_rw(base + OL_S + 8, &req, 4, 0)) return OWN_LATER;
+                if (phys_rw(base + ol_s + 8, &req, 4, 0)) return OWN_LATER;
                 if (req == 3) { lg("Own block: the pad thread is still in the earlier mmap call"); return OWN_LATER; }
                 g_own_claimed = 0;
-                if (req == 2) { phys_rw(base + OL_S + 16, &r, 8, 0); lg("Own block: the earlier mmap call returned %llx", (unsigned long long)r); }
+                if (req == 2) { phys_rw(base + ol_s + 16, &r, 8, 0); lg("Own block: the earlier mmap call returned %llx", (unsigned long long)r); }
             }
             if (r != blk) {
                 if (!(mm = own_mmap(pid))) { lg("Own block: libkernel's mmap not found yet"); return OWN_LATER; }

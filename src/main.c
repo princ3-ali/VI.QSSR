@@ -25,7 +25,7 @@
 #include "proc_list.h"
 #include "paths.h"
 #define OLD_LOGS 2
-#define VERSION "0.2.7"
+#define VERSION "0.2.7-fgng20"
 #define LOCK_PORT 47992
 #define LE_LOCK_PORT 47991
 static const char g_build[]="VI.QSSR " VERSION;
@@ -55,6 +55,16 @@ int le_running(void) {
     if (test>=0) close(test);
     return test>=0 ? 0 : test==-2 ? 1 : -1;
 }
+
+static int is_running(const struct kinfo_proc *ki,void *pid) {
+    return ki->ki_pid==*(pid_t *)pid && ki->ki_stat!=SSTOP;
+}
+int game_running(pid_t pid) { return proc_each(is_running,&pid)==1; }
+static int is_fgng(const struct kinfo_proc *ki,void *arg) {
+    (void)arg;
+    return !strncmp(ki->ki_comm,"ps5-fg-ng",9);
+}
+int fgng_running(void) { return proc_each(is_fgng,NULL)==1; }
 
 static void run_title(pid_t pid) {
     uint64_t base=0;
