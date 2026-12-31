@@ -458,6 +458,16 @@ static void qs_after_fgng(void) {
 #endif
 }
 
+/* A function of the game's libkernel, whichever of the three it has. */
+static intptr_t qs_game_call(const char *name) {
+    static const char *const libs[]={"libkernel.sprx","libkernel_web.sprx","libkernel_sys.sprx"};
+    intptr_t at=0;
+    for (size_t i=0;at<=0 && i<sizeof libs/sizeof *libs;i++) {
+        uint32_t kernel=0;
+        if (!kernel_dynlib_handle(g_pid,libs[i],&kernel) && kernel) at=kernel_dynlib_dlsym(g_pid,kernel,name);
+    }
+    return at;
+}
 static int64_t qs_sizes_at;
 static void qs_start(void) {
     if (!qs_available) return;
@@ -482,23 +492,18 @@ static void qs_start(void) {
         return;
     }
     uint32_t module=0;
+    const intptr_t sleep=qs_game_call("sceKernelUsleep");
+    if (sleep<=0) { lg("QSSR: timer unavailable"); return; }
+    state.sleep_us=(__typeof__(state.sleep_us))sleep;
     int loaded=!kernel_dynlib_handle(g_pid,QS_MODULE,&module) && module;
     if (!loaded) {
         QS_TRACE("QSSR: loading %s",state.module);
-        uint32_t kernel=0;
-        intptr_t start=0;
-        static const char *const libs[]={"libkernel.sprx","libkernel_web.sprx","libkernel_sys.sprx"};
-        for (size_t i=0;start<=0 && i<sizeof libs/sizeof *libs;i++)
-            if (!kernel_dynlib_handle(g_pid,libs[i],&kernel) && kernel)
-                start=kernel_dynlib_dlsym(g_pid,kernel,"sceKernelLoadStartModule");
+        const intptr_t start=qs_game_call("sceKernelLoadStartModule");
         if (start<=0) {
             lg("QSSR: game module API unavailable");
             return;
         }
         state.start_module=(__typeof__(state.start_module))start;
-        intptr_t sleep=kernel_dynlib_dlsym(g_pid,kernel,"sceKernelUsleep");
-        if (sleep<=0) { lg("QSSR: timer unavailable"); return; }
-        state.sleep_us=(__typeof__(state.sleep_us))sleep;
     } else {
         if (!qs_exports(module,&state.api)) {
             qs_available=0;

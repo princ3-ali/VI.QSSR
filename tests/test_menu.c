@@ -46,6 +46,7 @@ static int qs_set_textures(int v) { if (busy) return -1; soft=v; return 0; }
 /* Simulated launch, with the real menu readiness and ownership logic. */
 #define OWN_MARK 0xe83f200u
 #define OWN_MAGIC 0x4b4f4b434f4c424full
+#define STATE_PAGES ((QS_STATE&~0xfffu)-0x2000u)
 static int peer_present, loads, stops, g_pid, proven;
 static int qs_block_proven(void) { return proven; }
 static int game_stop(void) { assert(!stops); ++stops; return 0; }
@@ -233,7 +234,7 @@ static void behind(void) {
         if (at==FG_PAD && g_base==0x400000) {
             FILE *f=fopen(DIR_ "/fgng.bin","wb");
             assert(f);
-            fwrite(memory+0xe800000,1,0x40000,f); fwrite(memory+0xe6e0000,1,0x4000,f);
+            fwrite(memory+0xe800000,1,0x40000,f); fwrite(memory+STATE_PAGES,1,0x4000,f);
             fwrite(memory+FG_PAD,1,FG_PAD_END-FG_PAD,f);
             fwrite(memory+LOOKUP_SITE,1,8,f); fwrite(memory+VISIT_SITE,1,5,f);
             assert(!fclose(f));
@@ -263,7 +264,7 @@ static void behind(void) {
 static void dump(const char *path) {
     FILE *f=fopen(path,"wb");
     assert(f && fwrite(memory+0xe800000,1,0x40000,f)==0x40000);
-    assert(fwrite(memory+0xe6e0000,1,0x4000,f)==0x4000);
+    assert(fwrite(memory+STATE_PAGES,1,0x4000,f)==0x4000);
     assert(fclose(f)==0);
 }
 static void check(enum menu_kind kind,const char *path) {

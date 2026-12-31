@@ -2,17 +2,19 @@
 next address, and goes on by itself when none comes. Run after qssr/build.py."""
 import re
 import struct
+import sys
 from pathlib import Path
 import unicorn as uc
 from unicorn import x86_const as x
 
 src=Path(__file__).resolve().parents[1]/'src'
-header=(src/'obj/01.003.001/qssr_code.h').read_text()
+ver='01.002.001' if '01.002.001' in sys.argv else '01.003.001'
+header=(src/'obj'/ver/'qssr_code.h').read_text()
 def values(name): return list(map(int,header.split(name+'[] = {')[1].split('};')[0].split(',')))
 code=bytes(values('qs_wait_code'))
 home=int(re.search(r'QS_PM4==(\d+)u',header)[1])
 base=0x400000
-STATE,END=0xe6e2d00,0xe6e2f00
+STATE,END,PAD=(0xe7c6d00,0xe7c6f00,0x8f69300) if ver=='01.002.001' else (0xe6e2d00,0xe6e2f00,0x8ec9300)
 FAR,SLEEP=END+0x30,None
 before=[l for l in header.split('qs_routes[] = {')[1].split('};')[0].splitlines() if l.strip()][-1]
 n=re.findall(r'0x[0-9a-f]+|\d+',before)
@@ -63,7 +65,7 @@ def run(at,maps,go_after,go):
 
 block=base+0xe800000
 arg=lambda p:[block,0x40000,p,0x5012,0xffffffff,0]
-for at in (home,0x8ec9300,0x8eca9e0,0x8ecbf80):
+for at in (home,PAD,PAD+0x16e0,PAD+0x2c80):
     assert run(at,[block],3,base+0xe830800)==([arg(7)],3,[0xe830800],block,0)
     assert run(at,[-1,block],1,base+0xe830800)==([arg(7),arg(3)],1,[0xe830800],block,0)
     assert run(at,[-1,-1],2,base+cont)==([arg(7),arg(3)],2,[cont],2**64-1,0)

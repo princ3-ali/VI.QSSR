@@ -211,6 +211,14 @@ static void fg_launch(void) {
 /* Fill the padding in many ways, and check every function and reference. */
 static unsigned rnd(void) { static unsigned s=1; s=s*1103515245u+12345u; return s>>16; }
 static int fits,refused_fits,shared_fits;
+/* Where to leave the placed code for test_abi, by game version. */
+static const char *placed_to(void) {
+    static char name[128];
+    const char *base=getenv("QSSR_PLACED");
+    if (!base) return NULL;
+    snprintf(name,sizeof name,"%s%s",base,FG_PAD==0x8EC9300u ? "" : "-002");
+    return name;
+}
 static uint32_t leads(const unsigned char *rel,uint32_t at) { int32_t v; memcpy(&v,rel,4); return at+4+(uint32_t)v; }
 static void place_once(const char *dump) {
     static const struct { uint32_t at,size; } caves[]={FG_CAVES};
@@ -270,17 +278,17 @@ static void test_places(void) {
             memset(pad+at,0xcc,size);
         }
         char name[128];
-        const char *base=getenv("QSSR_PLACED");
+        const char *base=placed_to();
         if (base) snprintf(name,sizeof name,"%s.%d",base,n);
         place_once(base && n<40 ? name : NULL);
     }
     printf("Code placed around other mods: %d layouts checked (%d in empty patch places), %d without room left alone\n",fits,shared_fits,refused_fits);
     /* The first console run beside FGNG 1.0.1-lsfg4-test8 with a full padding, rebuilt from its log. */
-    static const struct { uint32_t a,b; } left[]={{0x8ECA088,0x8ECA400},{0x8ECA9D0,0x8ECABB9},{0x8ECB0C5,0x8ECB880},{0x8ECB954,0x8ECBF00}};
+    static const struct { uint32_t a,b; } left[]={{FG_PAD+0xd88,FG_PAD+0x1100},{FG_PAD+0x16d0,FG_PAD+0x18b9},{FG_PAD+0x1dc5,FG_PAD+0x2580},{FG_PAD+0x2654,FG_PAD+0x2c00}};
     reset(); memset(pad,0xcc,sizeof pad);
     for (unsigned i=0;i<sizeof left/sizeof *left;i++) memset(pad+(left[i].a-FG_PAD),0,left[i].b-left[i].a);
     int before_fits=fits;
-    place_once(getenv("QSSR_PLACED") ? strcat(strcpy((char[128]){0},getenv("QSSR_PLACED")),".console") : NULL);
+    place_once(placed_to() ? strcat(strcpy((char[128]){0},placed_to()),".console") : NULL);
     assert(fits==before_fits+1);
     puts("The padding of the console log has room");
     assert(fits>500 && refused_fits>50);
@@ -301,7 +309,7 @@ static unsigned check_pieces(void) {
     return n;
 }
 static void console_padding(void) {
-    static const struct { uint32_t a,b; } left[]={{0x8ECA088,0x8ECA400},{0x8ECA9D0,0x8ECABB9},{0x8ECB0C5,0x8ECB880},{0x8ECB954,0x8ECBF00}};
+    static const struct { uint32_t a,b; } left[]={{FG_PAD+0xd88,FG_PAD+0x1100},{FG_PAD+0x16d0,FG_PAD+0x18b9},{FG_PAD+0x1dc5,FG_PAD+0x2580},{FG_PAD+0x2654,FG_PAD+0x2c00}};
     memset(pad,0xcc,sizeof pad);
     for (unsigned i=0;i<sizeof left/sizeof *left;i++) memset(pad+(left[i].a-FG_PAD),0,left[i].b-left[i].a);
 }
@@ -332,6 +340,7 @@ static void far_done(void) {
     }
     assert(qs_installed && !stopped && p<QS_PIECES && (uint64_t)(uintptr_t)far_now().go==qs_where[p]);
     assert(startup_leads()==qs_wait_at && writes==NR);
+    struct qs_state now; memcpy(&now,state,sizeof now); assert(now.sleep_us);     /* the waiting code uses it */
     check_pieces();
 }
 static void far_given_up(void) {
@@ -360,7 +369,7 @@ static void test_far(void) {
     far_done();
     assert(takes==1 && qs_far_state==FAR_IN_BLOCK && qs_waiting && !proofs);
     for (unsigned p=0;p<QS_PIECES;p++) assert(qs_where[p]>=QS_BLOCK_CODE && qs_where[p]+qs_pieces[p].size<QS_BLOCK+0x3c000);
-    const char *dump=getenv("QSSR_PLACED");
+    const char *dump=placed_to();
     if (dump) {
         char name[256]; snprintf(name,sizeof name,"%s.block",dump);
         FILE *o=fopen(name,"w"); assert(o);
@@ -382,7 +391,7 @@ static void test_far(void) {
         assert(qs_wait_at==FG_PAD+a); game_maps(QS_BLOCK); qs_tick(clock_ms); far_done();
     }
     far_reset(); memset(pad,0xcc,sizeof pad); memset(pad+0x100,0,sizeof qs_wait_code-1); qs_start();
-    assert(!qs_installed && !writes && !stopped && SAID("no free place") && SAID("bytes free in the padding: 8ec9400+"));
+    assert(!qs_installed && !writes && !stopped && SAID("no free place") && SAID("bytes free in the padding: "));
     /* No block: the code goes where it fits after all, or the game starts without it. */
     for (int k=0;k<2;k++) {
         far_reset(); console_padding(); if (k) take_fails=1;
@@ -434,7 +443,10 @@ static void test_far(void) {
 static void fg_never(void) { assert(!writes); }
 static void fg_too_late(void) { if (clock_ms>=100) live=1; }
 static void test_fgng(void) {
-    _Static_assert(QS_END<=0xE6E2FC0u && QS_STATE>=0xE6E2988u,"FGNG page and its tab's words");
+    /* FGNG's page, and its menu's words before and after ours. */
+    const uint32_t page=FG_LAUNCH-0x800, before_us=page==0xE6E3000u ? 0xE6E2988u : 0xE7C6040u, after_us=page==0xE6E3000u ? 0xE6E2FC0u : page;
+    assert(page==0xE6E3000u || page==0xE7C7000u);
+    assert(QS_STATE>=before_us && QS_FAR+sizeof(struct qs_far)<=after_us);
     _Static_assert(QS_PM4>FG_PAD && QS_LIMIT<=FG_PAD_END && QS_PM4_END<=QS_CODE,"code padding");
     test_places();
     test_far();
@@ -473,7 +485,7 @@ static void test_fgng(void) {
     reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget(5212ull<<20); bytes[3][5]^=1; qs_start();
     assert(!qs_installed && !writes && strstr(notice,"Launch Render Size"));
     /* FGNG code that uses one of our words: only then refused. */
-    static const struct { uint32_t to; int ours; } uses[]={{QS_STATE,1},{QS_STATE+0x1fc,1},{QS_END+0x20,1},{QS_STATE-0x100,0},{0xE6E2FC0u,0},{0xE6E2984u,0}};
+    const struct { uint32_t to; int ours; } uses[]={{QS_STATE,1},{QS_STATE+0x1fc,1},{QS_END+0x20,1},{QS_STATE-0x100,0},{after_us,0},{before_us-4,0}};
     for (unsigned i=0;i<sizeof uses/sizeof *uses;i++) {
         reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget(5212ull<<20);
         const uint32_t rel=uses[i].to-(FG_PAD+0x102+4);

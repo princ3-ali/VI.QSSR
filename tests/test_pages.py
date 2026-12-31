@@ -17,8 +17,8 @@ stack=0x6000000000
 ver='01.002.001' if '--version' in sys.argv and sys.argv[sys.argv.index('--version')+1]=='01.002.001' else '01.003.001'
 abi=(root/'src/game'/ver/'menu_abi.h').read_text()
 VERSIONS={
-    '01.003.001': dict(full=0x8badd50, add=0x519f100, start=0x519e170, lookup=0x1e19c40, f_loc=0xe6b5a80, f_title=0xe6b5aa0),
-    '01.002.001': dict(full=0x8c42a40, add=0x52c0010, start=0x52bf070, lookup=0x1f6b340, f_loc=0xe799360, f_title=0xe799380),
+    '01.003.001': dict(state=0xe6e0000, pad=0x8ec9300, full=0x8badd50, add=0x519f100, start=0x519e170, lookup=0x1e19c40, f_loc=0xe6b5a80, f_title=0xe6b5aa0),
+    '01.002.001': dict(state=0xe7c4000, pad=0x8f69300, full=0x8c42a40, add=0x52c0010, start=0x52bf070, lookup=0x1f6b340, f_loc=0xe799360, f_title=0xe799380),
 }
 V=VERSIONS[ver]
 
@@ -33,7 +33,7 @@ def verify(shared,fgng=False):
     name='both' if shared else 'fgng' if fgng else 'solo'
     dump=(root/'src/obj'/(name+'.bin')).read_bytes()
     u.mem_write(base+0xe800000,dump[:0x40000])
-    u.mem_write(base+0xe6e0000,dump[0x40000:0x44000])
+    u.mem_write(base+V['state'],dump[0x40000:0x44000])
     def read(addr,fmt):
         return struct.unpack('<'+fmt,u.mem_read(addr,struct.calcsize('<'+fmt)))[0]
     def q(addr): return read(addr,'Q')
@@ -54,7 +54,7 @@ def verify(shared,fgng=False):
     if fgng:
         # FGNG's hooks and code. The game goes on after the lookup's first 8 bytes:
         # its answer here is 0x7777, its page call's 0x5555.
-        u.mem_write(base+0x8ec9300,dump[0x44000:0x46d00])
+        u.mem_write(base+V['pad'],dump[0x44000:0x46d00])
         u.mem_write(base+V['lookup'],dump[0x46d00:0x46d08])
         u.mem_write(start,dump[0x46d08:0x46d0d])
         u.mem_write(base+V['lookup']+8,bytes.fromhex('b877770000415e415f5dc3'))
@@ -149,5 +149,5 @@ def verify(shared,fgng=False):
 
 if __name__=='__main__':
     verify(False)
-    if ver=='01.003.001': verify(False,True)
+    verify(False,True)
     if '--shared' in sys.argv: verify(True)

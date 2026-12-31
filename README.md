@@ -15,7 +15,7 @@ The QSSR module did not load on 7.40 either, so I backported it: the [converter]
 
 1. Convert your own `libScePsmlMfsr2b.prx` (decrypted or fake-signed) with the **[converter](https://princ3-ali.github.io/VI.QSSR/)**. It runs in your browser and uploads nothing.
 2. With the game closed, copy the result to `/data/VI-QSSR/libScePsmlMfsr2b.prx` on the PS5.
-3. Get latest FGNG elf from sword's Discord, and the `.elf` file from the [latest release](https://github.com/princ3-ali/VI.QSSR/releases/latest). Load both, then start the game. Keep FGNG's **Launch Render Size** at **As shipped**.
+3. Get latest FGNG elf from sword's Discord, and the `.elf` file from the [latest release](https://github.com/princ3-ali/VI.QSSR/releases/latest). Load both, then start the game. Keep FGNG's **Launch Render Size** at **As shipped**. On GTA VI 01.002.001 you need FGNG 1.0.1-lsfg4 or newer: test versions such as test7 and test8 do not start beside QSSR there.
 4. Under **Settings → Display → Upscaling**, turn on QSSR and choose your settings. Size changes need a game restart.
 
 The "untested module" warning is expected, because the converted file differs from the original. VI.QSSR saves its settings and `payload.log` in `/data/VI-QSSR/`.
@@ -208,6 +208,7 @@ This project only joins other people's work together. The two that matter most:
 
 Also used for this fork:
 
+- [ziernaht](https://github.com/ziernaht): support for FGNG on GTA VI 01.002.001 ([#2](https://github.com/princ3-ali/VI.QSSR/pull/2))
 - [vivr-qssr](https://github.com/johninnl-mirror/vivr-qssr) (GPL-3.0-or-later): version values, signing tool and the preparation method, adapted there from Longshot-PS5 and Mihawk's PS5_Vulkan
 - [AnyPS5](https://github.com/boykopovar/AnyPS5): reference for packet and structure layouts
 - [ps5-tools](https://github.com/CreamyG31337/ps5-tools) (MIT): the first of the two renamed functions
