@@ -165,15 +165,7 @@ This branch starts at VI.QSSR v0.2.7 (`ace5421`), because that is the version th
 This project only joins other people's work together. The two that matter most:
 
 - **[FGNG](https://github.com/Swordpdf/ps5-fgng) by [Swordpdf](https://github.com/Swordpdf):** the frame generation this fork was made to run beside. All of the frame generation is FGNG's own work. It is not included here, and its public source showed which places in the game to keep clear. FGNG has [its own credits](https://github.com/Swordpdf/ps5-fgng#credits).
-- **[VI.QSSR](https://github.com/Clippy95/VI.QSSR) by [Clippy95](https://github.com/Clippy95) and contributors:** the mod this is a fork of. It does the work of running QSSR in the game. The QSSR Sharp Textures switch uses the method from its b12 version.
-
-VI.QSSR's own credits:
-
-- [exploitizm](https://github.com/exploitizm): GTA VI 01.002.001 support ([#8](https://github.com/Clippy95/VI.QSSR/pull/8))
-- [Leonida Enhanced Edition 3.3.0](https://github.com/lowbit/leonida-enhanced-edition) and VI-Patch 1.9.5: startup and settings menu code ([original credits](https://github.com/lowbit/leonida-enhanced-edition/blob/v1.2.0/README.md#credits))
-- Swordpdf: named settings using the option lists documented in [ps5-mvfg](https://github.com/Swordpdf/ps5-mvfg)
-- Thomas Pornin: [BearSSL](https://bearssl.org/) SHA-256 ([MIT license](third_party/bearssl/LICENSE))
-- [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk): build tools
+- **[VI.QSSR](https://github.com/Clippy95/VI.QSSR) by [Clippy95](https://github.com/Clippy95) and contributors:** the mod this is a fork of. It does the work of running QSSR in the game. The QSSR Sharp Textures switch uses the method from its b12 version. VI.QSSR has [its own credits](https://github.com/Clippy95/VI.QSSR#credits).
 
 Also used for this fork:
 
