@@ -110,11 +110,11 @@ The original module fails on older firmware for two reasons: its version fields 
 | Firmware | What changes | Tested |
 | --- | --- | --- |
 | 4.03 | version, 20 functions added, 2 renamed | yes |
-| 7.00 to 11.60 | version, 11 functions added, 2 renamed | not in this form, see below |
+| 7.00 to 11.60 | version, 11 functions added, 2 renamed | yes, on 7.40 |
 | 12.00 or newer | version only | no. The same file was [reported to work on 14.40](https://github.com/Clippy95/VI.QSSR/issues/15) |
 
 - The version is set to SDK 4.00, which is what the backported game itself has.
-- Until 31 December 2026 the converter set it to 2.00. That file worked on 7.40, and was reported to work on 8.00. The file for 7.00 to 11.60 is otherwise the same, but with 4.00 it has not run on a console yet.
+- Until 31 December 2026 the converter set it to 2.00. That file also worked on 7.40, and was reported to work on 8.00. It is otherwise the same as the one for 7.00 to 11.60.
 - The functions are added inside the module, so no fakelib is needed for them.
 - Two renamed functions are pointed at their older versions.
 
@@ -147,7 +147,7 @@ The upscaling code is not changed. Encrypted modules are refused.
 | --- | --- |
 | Original, the one VI.QSSR lists as tested | `3e038374368d196c9bc42cc0167e80a63f29d4413d7110e4233b3bfb3ae25a18` |
 | Converted for 4.03, ran on 4.03 | `03f12be1f7fa6310abc07b6416fed9548bebe4e3a6bd31ad34bc45c15b5df5d6` |
-| Converted for 7.00 to 11.60 | `421bc99ed46e4a329dd9db32480309ba77eb864d8936d9092846914722106033` |
+| Converted for 7.00 to 11.60, ran on 7.40 | `421bc99ed46e4a329dd9db32480309ba77eb864d8936d9092846914722106033` |
 | Converted for 12.00 or newer | `c386a4b246226c14611b22d98c578fe1bbbd2b3a83bd8b1c83ca0485fd84878b` |
 | From the earlier converter, ran on 7.40 | `c70fa5037452c17a2f2b56e81e338f04438fff7c3ee96d3e27d8aac03c0ddf11` |
 

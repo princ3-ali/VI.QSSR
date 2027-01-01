@@ -64,7 +64,7 @@ table{border-collapse:collapse;width:100%}
 <fieldset id="fw" class="in">
   <legend>Your PS5's firmware</legend>
   <label><input type="radio" name="fw" value="new"><span><b>12.00 or newer</b>The same file was reported to work on 14.40. Other versions are untested.</span></label>
-  <label><input type="radio" name="fw" value="mid"><span><b>7.00 to 11.60</b>The earlier version of this file worked on 7.40, and was reported to work on 8.00. This one is not tested yet.</span></label>
+  <label><input type="radio" name="fw" value="mid"><span><b>7.00 to 11.60</b>Tested on 7.40. An earlier version of this file was reported to work on 8.00. Other versions are untested.</span></label>
   <label><input type="radio" name="fw" value="old"><span><b>4.03</b>Tested on 4.03.</span></label>
   <p id="others">Other versions below 7.00 are not supported. If you have a converted file that already works, keep it.</p>
 </fieldset>
@@ -136,7 +136,7 @@ const QSSR = (() => {
   const EXPORTS = ["qK6Ll0jePDs", "P8Nv6GNg6Ik", "xzuzGRZyEtc", "gSu+8EdfrVI",
                    "+f2lu7RLR8w", "TYJO30eBgDU", "SRRwSchoJ8Q", "PZazHznDmRk"];
   /* What the known module becomes: for 7.00 to 11.60, and for 4.03 */
-  const SAME = "421bc99ed46e4a329dd9db32480309ba77eb864d8936d9092846914722106033";
+  const TESTED_740 = "421bc99ed46e4a329dd9db32480309ba77eb864d8936d9092846914722106033";
   const TESTED_403 = "03f12be1f7fa6310abc07b6416fed9548bebe4e3a6bd31ad34bc45c15b5df5d6";
   /* Compiled from converter/shim.c */
   const SHIM = Uint8Array.from("4885ff7403c6070031c0c3ccccccccccb80c006c8a4885ff74150fb64f01c1e10881f90037000075064889770831c0c3b80c006c8a4885ff74320fb64f01c1e10881f9003700007523b8fff0ffbf234704400fb6ce89cac1e21ec1e10709d181e1000f004009c1894f0431c0c3ccccccb80c006c8a4885ff74290fb64f01c1e10881f900370000751ab8fff0ffff2347044080e60f400fb6cec1e10809c1894f0431c0c3ccccccccccccccccccccccccb80c006c8a4885ff74290fb64f01c1e10881f900370000751ab8fffffff92347044080e603400fb6cec1e11909c1894f0431c0c3cccccccccccccccccccccccc0fb6465b4885c07423488b4e1831d2813cd1c2010000750c8b74d10483e60f83fe02740c48ffc24839d075e331c0eb05b808000000890731c0c3cccccccccccc5541574156415541545350488b47104885c90f84f1000000448b02443942040f85e4000000443942080f85da0000004439420c0f85d00000004889cb4989f44989fe488b4f1840b50141b900feff034989c744894424044c39cb41bd00feff034c0f42eb4889ca4829c24883fa1b7f3c498b46204885c00f848f000000418b763083c607498b56284c89f7ffd041b900feff03448b442404498b4610498b4e184889ca4829c24883fa1c7c60488d501c40f6c5014c0f45f831f64c39eb400f95c6c1e61f81c6000030c04b8d3c2c49895610c700005005c089700444894008c7400c000000004489601049c1ec2031ed44896014448968184889d04989fc4c29eb0f8550ffffffeb034989c74c89f84883c4085b415c415d415e415f5dc3cccc31c04839f7740d8b0f39c10f47c14883c704ebeec3cccccccccccccccccccccc4889f84839f77411483910740c4883c0084839f075f24889f0c3".match(/../g), h => parseInt(h, 16));
@@ -449,7 +449,7 @@ const QSSR = (() => {
     const added = addMissing(lowered.out, old ? OLD : NOW), file = wrap(added.out);
     check(file);
     const output = hex(sha256(file));
-    return {file, input, output, same: output === (old ? TESTED_403 : SAME), old: lowered.old, report: added.report, before: data.length};
+    return {file, input, output, same: output === (old ? TESTED_403 : TESTED_740), old: lowered.old, report: added.report, before: data.length};
   }
 
   /* From 12.00 on: mark the module as SDK 4.00, change nothing else. */
@@ -517,8 +517,8 @@ const QSSR = (() => {
       head: r.same ? "Identical to the module tested on 4.03" : "Converted, but not a version that was tested",
       text: r.same ? "Every byte matches the file that ran QSSR in GTA VI on a base PS5 with firmware 4.03." : "Every missing function was added, and the result passed every check here. Your module differs from the one that ran on a console, so whether it works is not known.", good: r.same};
     return {file: r.file, input: r.input, output: r.output, before: r.old, after: QSSR.TARGET, report: r.report,
-      head: "Converted",
-      text: "Every missing function was added, and the result passed every check here. " + (r.same ? "This module worked on 7.40 with an earlier version label. With the new label, 4.00, it has not been tested yet. If you have a converted file that already works, keep it." : "Your module differs from the one that ran on 7.40, so whether it works is not known."), good: false};
+      head: r.same ? "Identical to the module tested on 7.40" : "Converted, but not a version that was tested",
+      text: r.same ? "Every byte matches the file that ran QSSR in GTA VI on a base PS5 with firmware 7.40." : "Every missing function was added, and the result passed every check here. Your module differs from the one that ran on a console, so whether it works is not known.", good: r.same};
   }
 
   async function go() {
