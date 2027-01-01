@@ -73,7 +73,7 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 
 | Line | Meaning |
 | --- | --- |
-| `rc 80020063` | The PS5 refused the module, because it is marked as newer than your game. VI.QSSR then makes [a matching copy](#when-the-ps5-refuses-the-module). Let the game load fully, then restart it. |
+| `rc 80020063` | The PS5 refused the module, because it is marked as newer than your game. VI.QSSR then makes a matching copy in `/data/VI-QSSR/matched/`. Your own file is not changed. Let the game load fully, then restart it. |
 | `This libScePsmlMfsr2b.prx is ...` | The file is for a newer firmware than yours. Convert it again and choose your own firmware. |
 | `FGNG skipped this launch` | FGNG leaves one launch alone after a game that closed very early. Close the game and start it again. |
 | `QSSR unavailable. GTA VI kept TAA.` | QSSR did not start. The lines above it usually show why. |
@@ -84,17 +84,6 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 **Check by eye:** switch QSSR off and on in the menu while standing still. The picture should change slightly.
 
 **Still not working?** [Open an issue](https://github.com/princ3-ali/VI.QSSR/issues) and share your full `payload.log`, along with your firmware version, game version and FGNG version, and I'll try to help. Copy the log before you load VI.QSSR again, because each load starts a new one. The previous one is kept as `payload.log.1`. Please don't share the module or any game files.
-
-### When the PS5 refuses the module
-
-A backported game is marked with an older SDK version, and not every backport uses the same one. The PS5 refuses a module that is marked as newer than the game (`rc 80020063`). VI.QSSR then makes a copy of your module with the game's own version in it, shows a message, and uses that copy from the next launch.
-
-- The copy is `/data/VI-QSSR/matched/libScePsmlMfsr2b.prx`. Your own file is not changed.
-- If you replace your file or the game, an old copy is ignored. To undo it, delete the `matched` folder.
-- It cannot add functions that your firmware lacks. You still need to choose your own firmware in the converter.
-- Tested on 7.40 with a module marked on purpose as too new.
-
-Thanks to EmiGITs for [finding the cause](https://github.com/Clippy95/VI.QSSR/issues/15) and for the idea to log both versions.
 
 ## Tested
 
