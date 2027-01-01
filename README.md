@@ -245,6 +245,7 @@ Also used for this fork:
 
 - [ziernaht](https://github.com/ziernaht): support for FGNG on GTA VI 01.002.001 ([#2](https://github.com/princ3-ali/VI.QSSR/pull/2))
 - [Billyym1](https://github.com/Billyym1): one more known module ([#7](https://github.com/princ3-ali/VI.QSSR/pull/7))
+- Thanks for the compatibility reports: [nimiral](https://github.com/nimiral) for 6.02 ([#8](https://github.com/princ3-ali/VI.QSSR/issues/8)), [AmirHAskari](https://github.com/AmirHAskari) for 8.00, and [dilalej](https://github.com/dilalej) for 12.02 ([#4](https://github.com/princ3-ali/VI.QSSR/issues/4))
 - [vivr-qssr](https://github.com/johninnl-mirror/vivr-qssr) (GPL-3.0-or-later): version values, signing tool and the preparation method, adapted there from Longshot-PS5 and Mihawk's PS5_Vulkan
 - [AnyPS5](https://github.com/boykopovar/AnyPS5): reference for packet and structure layouts
 - [ps5-tools](https://github.com/CreamyG31337/ps5-tools) (MIT): the first of the two renamed functions
