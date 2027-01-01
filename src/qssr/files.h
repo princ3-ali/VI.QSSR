@@ -11,6 +11,7 @@ static const struct qs_file qs_files[]={
     {"421bc99ed46e4a329dd9db32480309ba77eb864d8936d9092846914722106033","converted for 7.00 to 11.60",0x7000000},
     {"c70fa5037452c17a2f2b56e81e338f04438fff7c3ee96d3e27d8aac03c0ddf11","converted for 7.00 to 11.60, older converter",0x7000000},
     {"c386a4b246226c14611b22d98c578fe1bbbd2b3a83bd8b1c83ca0485fd84878b","converted for 12.00 or newer",0x12000000},
+    {"92e8bb32eb0da5f447e9a79dd5578333123a01e6f1bced77a723b4f591a3e387","converted for 12.00 or newer by another tool",0x12000000},
     {"3e038374368d196c9bc42cc0167e80a63f29d4413d7110e4233b3bfb3ae25a18","the original, not converted",0x12000000},
 };
 
