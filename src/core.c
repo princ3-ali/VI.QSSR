@@ -1,6 +1,5 @@
 /* Version-specific VI.QSSR core. Compiled once per supported game build
  * with -Isrc/game/<version> -Isrc/obj/<version>. */
-#include <dirent.h>
 #include <errno.h>
 #include <signal.h>
 #include <stddef.h>
@@ -20,6 +19,7 @@
 #include "proc_rw.h"
 #include "qssr/qssr.h"
 #include "paths.h"
+#include "fakelib.h"
 
 extern char g_gta_title[16];
 extern void lg(const char *fmt, ...);
@@ -52,6 +52,7 @@ static int qs_put(uint64_t addr,const void *bytes,size_t n) {
 #include "qssr/verify.h"
 #include "qssr/files.h"
 #include "qssr/matched.h"
+#include "qssr/access.h"
 #include "qssr/host.h"
 #include "menu.h"
 #include "controls.h"
@@ -67,22 +68,19 @@ static int compatible(int peer) {
     return !conflict;
 }
 
-/* A backport brings its own system libraries in this folder. Which ones it has matters for QSSR. */
+/* Which libraries a backport brings matters for QSSR. First as the game sees them, then where
+   some tools keep them. */
 static void log_fakelib(void) {
-    char path[96],names[400]="";
-    size_t used=0;
-    int count=0;
-    snprintf(path,sizeof path,"/mnt/sandbox/%s_000/app0/fakelib",g_gta_title);
-    DIR *d=opendir(path);
-    if (!d) { lg("Backport folder fakelib: not found"); return; }
-    for (struct dirent *e;(e=readdir(d));) {
-        if (e->d_name[0]=='.') continue;
-        ++count;
-        int n=snprintf(names+used,sizeof names-used," %s",e->d_name);
-        if (n>0 && (size_t)n<sizeof names-used) used+=(size_t)n; else names[used]=0;
+    char path[2][96],names[400];
+    snprintf(path[0],sizeof path[0],"/mnt/sandbox/%s_000/app0/fakelib",g_gta_title);
+    snprintf(path[1],sizeof path[1],FAKELIB_BACKPORTS "/%s/fakelib",g_gta_title);
+    for (int i=0;i<2;i++) {
+        const int count=fakelib_list(path[i],names,sizeof names);
+        if (count<0) continue;
+        lg("Backport folder fakelib%s%s: %d files:%s",i ? " in " : "",i ? path[i] : "",count,names);
+        return;
     }
-    closedir(d);
-    lg("Backport folder fakelib: %d files:%s",count,names);
+    lg("Backport folder fakelib: not found in the game or in " FAKELIB_BACKPORTS "/%s",g_gta_title);
 }
 
 static void run_core(pid_t pid, uint64_t base, uint64_t cr3) {
@@ -142,8 +140,7 @@ static void run_core(pid_t pid, uint64_t base, uint64_t cr3) {
             }
             last=n;
             if (!menu && now>=deadline) menu=-1;
-            if (menu<0 && !g_own_gone)
-                notify("Display menu unavailable. Check payload.log and Leonida's Unlock hidden settings.");
+            if (menu<0 && !g_own_gone) qs_no_menu(now);
         }
         if (menu==1 && !g_own_gone) {
             if (now>=next) {

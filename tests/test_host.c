@@ -174,6 +174,16 @@ static intptr_t kernel_dynlib_resolve(int p,int h,const char *name) {
 }
 static int restored=-1;
 static void qs_restore_choice(int index) { restored=index; }
+enum qs_access { QS_ACCESS_FINE, QS_ACCESS_FIXED, QS_ACCESS_FAILED, QS_ACCESS_UNKNOWN };
+static enum qs_access access_result;
+static unsigned access_before=0777;
+static char opened[2][64];
+static int opens;
+static enum qs_access qs_open_up(const char *path,unsigned *before) {
+    snprintf(opened[opens++&1],sizeof opened[0],"%s",path);
+    *before=access_before;
+    return access_result;
+}
 #include "qssr/host.h"
 #define NR (sizeof qs_routes/sizeof *qs_routes)
 _Static_assert(NR==17 && QS_POOL_COUNT==10 && QS_POOL_MIB==6160 && QS_POOL_4K_MIB==6072,"review renderer changes");
@@ -537,7 +547,102 @@ static void test_settings(void) {
         assert(p.input==files[i].input && p.output==files[i].output && p.textures==files[i].textures);
     }
 }
+/* The menu could not be added. One message, and only once QSSR's state is known. */
+static void no_menu(void) {
+    const struct preferences kept=settings;
+    struct qs_report r={.enabled=1,.active=1,.phase=QS_BOUND};
+    reset(); preloaded=1;
+    settings=(struct preferences){1,960,1440,70,1};
+    qs_start(); assert(qs_installed && !qs_waiting);
+    memcpy(state,&r,sizeof r);
+    qs_tick(1); assert(!notice_count);
+    qs_no_menu(2); assert(SAID("Display > Upscaling could not be added. QSSR uses /data/VI-QSSR/settings.txt"));
+    qs_tick(3); assert(!notice_count);                       /* chosen, but no frame yet */
+    r.phase=QS_DRAWING; r.frames=1; memcpy(state,&r,sizeof r);
+    qs_tick(1003);
+    assert(notice_count==1 && !strcmp(notice,"No QSSR menu this time. QSSR is on, 960p to 1440p. "
+        "To change it, edit /data/VI-QSSR/settings.txt and restart GTA VI."));
+    for (int64_t t=2003;t<60000;t+=1000) qs_tick(t);
+    assert(notice_count==1 && !memcmp(state,&r,sizeof r) && !refresh[0]);
+
+    reset(); preloaded=1; settings.enabled=0; qs_start();
+    r=(struct qs_report){.enabled=1,.phase=QS_STANDBY}; memcpy(state,&r,sizeof r);
+    qs_tick(1); assert(!notice_count);                       /* a working menu stays quiet */
+    qs_no_menu(2); qs_tick(3);                               /* same phase as before */
+    assert(notice_count==1 && strstr(notice,"QSSR is off. To turn it on, set QSSR=On"));
+
+    static const struct qs_report bad[]={{.phase=QS_UNAVAILABLE,.error=-1},{.phase=QS_SELECTED_EARLY},
+        {.phase=QS_DIMENSIONS,.error=-2},{.enabled=1,.active=1,.phase=QS_DISPATCH,.error=5,.frames=9}};
+    for (unsigned i=0;i<sizeof bad/sizeof *bad;i++) {
+        reset(); preloaded=1; settings.enabled=1; qs_start();
+        memcpy(state,&bad[i],sizeof bad[i]);
+        qs_tick(1); const int before=notice_count;
+        qs_no_menu(2); qs_tick(3);
+        assert(notice_count==before+1 && strstr(notice,"QSSR is not running. See payload.log."));
+        qs_tick(20000); assert(notice_count==before+1);
+    }
+    reset(); preloaded=1; settings.output=2160; qs_start();
+    r=(struct qs_report){.enabled=1,.active=1,.phase=QS_BOUND}; memcpy(state,&r,sizeof r);
+    qs_no_menu(2); qs_tick(3); qs_tick(10001); assert(!notice_count);
+    qs_tick(11002);                                          /* never known: no claim that it runs */
+    assert(notice_count==1 && strstr(notice,"QSSR is set to 960p to 2160p."));
+    qs_no_menu(12000); reset(); assert(!qs_no_menu_until);   /* not carried into the next launch */
+    settings=kept;
+    puts("The message for a missing menu passed");
+}
+/* The file that was picked and its folder, before the game loads it. Nothing else. */
+static void permissions(void) {
+    static const struct { enum qs_access result; unsigned before; const char *end; } cases[]={
+        {QS_ACCESS_FINE,0755,": 755\n"},{QS_ACCESS_FIXED,0644,": 644, changed to 777\n"},
+        {QS_ACCESS_FAILED,0600,": 600, could not be changed to 777\n"},{QS_ACCESS_UNKNOWN,0,": could not be read\n"}};
+    for (unsigned i=0;i<sizeof cases/sizeof *cases;i++) for (int alt=0;alt<2;alt++) {
+        char line[2][160];
+        reset();
+        access_result=cases[i].result; access_before=cases[i].before;
+        file_result=alt ? QS_FILE_MISSING : QS_FILE_OK; alt_result=alt ? QS_FILE_OK : QS_FILE_MISSING;
+        opens=0; lines_said[0]=0; qs_begin_launch("PPSA38500");
+        const char *file=alt ? QS_ALT_MODULE_PATH : QS_MODULE_PATH, *folder=alt ? QS_ALT_DIR : QS_DATA_DIR;
+        assert(opens==2 && !strcmp(opened[0],file) && !strcmp(opened[1],folder) && qs_available && !notice_count);
+        snprintf(line[0],sizeof line[0],"Permissions of %s%s",file,cases[i].end);
+        snprintf(line[1],sizeof line[1],"Permissions of %s%s",folder,cases[i].end);
+        assert(SAID(line[0]) && SAID(line[1]));
+    }
+    access_result=QS_ACCESS_FINE; access_before=0777;
+    reset(); file_result=QS_FILE_MISSING; opens=0; qs_begin_launch("PPSA38500"); assert(!opens);   /* no file, nothing to open */
+    reset(); opens=0; qs_begin_launch("PPSA00000"); assert(!opens);
+    puts("Permissions of the picked file and its folder passed");
+}
+/* Every failure shows its two numbers on screen. */
+static void failure_codes(void) {
+    static const struct { struct qs_report r; const char *notice,*log; } cases[]={
+        {{.phase=QS_UNAVAILABLE,.error=(int)0x8002000d},"QSSR unavailable (19, 8002000d): permission denied. GTA VI kept TAA. See payload.log.",
+         "permission denied. " QS_MODULE_PATH " and its folder should be set to 777\n"},
+        {{.phase=QS_UNAVAILABLE,.error=(int)0x80020063},"QSSR unavailable (19, 80020063). GTA VI kept TAA. See payload.log.","phase 19 failed, rc 80020063\n"},
+        {{.phase=QS_DIMENSIONS,.error=-2,.canvas_w=1920,.canvas_h=1080,.input=960},"QSSR unavailable (2, fffffffe). GTA VI kept TAA. See payload.log.",
+         "QSSR: a size does not fit. Game canvas 1920x1080, input 960p, output 2160p\n"},
+        {{.phase=QS_CONTEXT_CREATE,.error=-3},"QSSR unavailable (10, fffffffd). GTA VI kept TAA. See payload.log.","phase 10 failed, rc fffffffd\n"},
+        {{.phase=QS_ALLOCATE,.error=5},"QSSR memory allocation failed. GTA VI kept TAA. See payload.log.","phase 9 failed, rc 5\n"}};
+    const struct preferences kept=settings;
+    for (unsigned i=0;i<sizeof cases/sizeof *cases;i++) {
+        reset(); preloaded=1; settings=(struct preferences){1,960,2160,0,1}; qs_start(); assert(qs_installed);
+        memcpy(state,&cases[i].r,sizeof cases[i].r);
+        lines_said[0]=0; qs_tick(1);
+        assert(notice_count==1 && !strcmp(notice,cases[i].notice));
+#ifdef VI_QSSR_DEBUG
+        if (!strstr(cases[i].log,"failed, rc")) assert(SAID(cases[i].log));
+#else
+        assert(SAID(cases[i].log));
+#endif
+        assert(!SAID("permission denied")==(i!=0) && !SAID("does not fit")==(i!=2));
+        qs_tick(5000); assert(notice_count==1);
+    }
+    settings=kept;
+    puts("Every failure shows its numbers on screen");
+}
 int main(void) {
+    no_menu();
+    permissions();
+    failure_codes();
     test_settings();
     static const unsigned choices[]={1440,1112,1080,1008,960,900,846,720,480};
     static const unsigned widths[]={2560,1976,1920,1792,1706,1600,1504,1280,853};

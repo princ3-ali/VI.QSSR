@@ -4,7 +4,7 @@ Runs Sony's QSSR upscaler and [FGNG](https://github.com/Swordpdf/ps5-fgng) frame
 
 I made this fork to use QSSR and FGNG together on my PS5, which is on firmware 7.40. [VI.QSSR](https://github.com/Clippy95/VI.QSSR) by Clippy95 brings QSSR to the game, and [FGNG](https://github.com/Swordpdf/ps5-fgng) by Swordpdf brings the frame generation. Both wanted the same places in the game's memory, so I changed VI.QSSR to make room for FGNG. FGNG's own files are used as released.
 
-The QSSR module did not load on 7.40 either, so I backported it: the [converter](#the-module-converter) makes your own copy of the module work on older firmware. I could only test 7.40 and 4.03 myself. Reported to work on 8.00 as well. Other versions may or may not work. With some logs (`/data/VI-QSSR/payload.log`), I may be able to get it to work on them.
+The QSSR module did not load on 7.40 either, so I backported it: the [converter](#the-module-converter) makes your own copy of the module work on older firmware. I could only test 7.40 and 4.03 myself. Reported to work on some others as well, see [Tested](#tested). Other versions may or may not work. With some logs (`/data/VI-QSSR/payload.log`), I may be able to get it to work on them.
 
 > [!IMPORTANT]
 > A research project, provided as is, with no guarantee of support. I tested it on two consoles only. Save your game first. No Sony or Rockstar files are included, and none will be provided.
@@ -15,7 +15,7 @@ The QSSR module did not load on 7.40 either, so I backported it: the [converter]
 
 1. Convert your own `libScePsmlMfsr2b.prx` (decrypted or fake-signed) with the **[converter](https://princ3-ali.github.io/VI.QSSR/)**. Choose your firmware there. It runs in your browser and uploads nothing. If you already have a converted file that works, keep it.
 2. With the game closed, copy the result to `/data/VI-QSSR/libScePsmlMfsr2b.prx` on the PS5.
-3. Get latest FGNG elf from sword's Discord, and the `.elf` file from the [latest release](https://github.com/princ3-ali/VI.QSSR/releases/latest). Load both, then start the game. Keep FGNG's **Launch Render Size** at **As shipped**. On GTA VI 01.002.001 you need FGNG 1.0.1-lsfg4 or newer: test versions such as test7 and test8 do not start beside QSSR there.
+3. Get latest FGNG elf from sword's Discord, and the `.elf` file from the [latest release](https://github.com/princ3-ali/VI.QSSR/releases/latest). Load both, then start the game. Keep FGNG's **Launch Render Size** at **As shipped**. Keep FGNG's **TAA Live Sizes** at **Off** too. Use QSSR Input and QSSR Output instead. On GTA VI 01.002.001 you need FGNG 1.0.1-lsfg4 or newer: test versions such as test7 and test8 do not start beside QSSR there.
 4. Under **Settings → Display → Upscaling**, turn on QSSR and choose your settings. Only the output size needs a game restart.
 
 VI.QSSR saves its settings and `payload.log` in `/data/VI-QSSR/`.
@@ -43,6 +43,10 @@ VI.QSSR saves its settings and `payload.log` in `/data/VI-QSSR/`.
 | QSSR Sharp Textures | On, Off | live |
 
 Turning QSSR off returns the game to its normal 1440p picture.
+
+**QSSR Sharp Textures** is the automatic texture mip bias from the original VI.QSSR. It has been in this fork since the first build.
+
+If the QSSR settings can't be added to the menu, you get the message `No QSSR menu this time`. You can then change them in `/data/VI-QSSR/settings.txt` and restart the game.
 
 ## How to check that QSSR is working
 
@@ -74,9 +78,10 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 | Line | Meaning |
 | --- | --- |
 | `rc 80020063` | The PS5 refused the module, because it is marked as newer than your game. VI.QSSR then makes a matching copy in `/data/VI-QSSR/matched/`. Your own file is not changed. Let the game load fully, then restart it. |
+| `rc 8002000d` | The PS5 was not allowed to load the module. Since build 28, VI.QSSR fixes the permissions when the game starts. If you still see this, set the `/data/VI-QSSR` folder and the file to 777, then restart the game. |
 | `This libScePsmlMfsr2b.prx is ...` | The file is for a newer firmware than yours. Convert it again and choose your own firmware. |
 | `FGNG skipped this launch` | FGNG leaves one launch alone after a game that closed very early. Close the game and start it again. |
-| `QSSR unavailable. GTA VI kept TAA.` | QSSR did not start. The lines above it usually show why. |
+| `QSSR unavailable (...). GTA VI kept TAA.` | QSSR did not start. The second number is the error code, for example `8002000d`. The lines above it usually show why. |
 | `set FGNG's Launch Render Size to As shipped` | Change that setting in FGNG, then restart the game |
 | `FGNG is loaded but not in this game` | FGNG did not start in this game |
 | No `active at` line and no error | QSSR is probably switched off, or you were not in the game long enough |
@@ -89,13 +94,13 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 
 | | |
 | --- | --- |
-| **Console** | Base PS5 |
-| **Firmware** | 4.03 · 7.40 · 8.00 \* · 13.60 \* |
+| **Firmware** | 4.03 · 6.02 \* · 7.40 · 8.00 \* · 12.02 \* · 13.60 \* |
 | **Game ID** | `PPSA38500` · `PPSA01547` \* |
 | **Game version** | 01.003.001 · 01.002.001 \* |
-| **FGNG** | 1.0.2-lsfg4-test1 · 1.0.1-lsfg4 |
 
-\* Reported to work. Not every combination was tested. On 4.03, see [these notes](#firmware-403).
+\* Not tested by me. Reported to work, except 01.002.001, which is supported but has no confirmed report yet. [6.02](https://github.com/princ3-ali/VI.QSSR/issues/8) was with the original VI.QSSR and without FGNG. [12.02](https://github.com/princ3-ali/VI.QSSR/issues/4) and 13.60 used a module that was not made with my converter.
+
+Not every combination was tested. On 4.03, see [these notes](#firmware-403).
 
 **Also works with:** [VIModLoader](https://github.com/flashierpeak/VIModLoader) and the Real Vehicles Pack, [OpenLeonidaMenu](https://github.com/jamesst20/OpenLeonidaMenu/releases/tag/v0.8.1-menu) v0.8.1
 
@@ -157,7 +162,7 @@ The upscaling code is not changed. Encrypted modules are refused.
 | Converted for 4.03, ran on 4.03 | `03f12be1f7fa6310abc07b6416fed9548bebe4e3a6bd31ad34bc45c15b5df5d6` |
 | Converted for 7.00 to 11.60, ran on 7.40 | `421bc99ed46e4a329dd9db32480309ba77eb864d8936d9092846914722106033` |
 | Converted for 12.00 or newer | `c386a4b246226c14611b22d98c578fe1bbbd2b3a83bd8b1c83ca0485fd84878b` |
-| Converted for 12.00 or newer by another tool, ran on 12.70 and 12.02 | `92e8bb32eb0da5f447e9a79dd5578333123a01e6f1bced77a723b4f591a3e387` |
+| Converted for 12.00 or newer by another tool. Reported to work on 12.70 and 12.02 | `92e8bb32eb0da5f447e9a79dd5578333123a01e6f1bced77a723b4f591a3e387` |
 | From the earlier converter, ran on 7.40 | `c70fa5037452c17a2f2b56e81e338f04438fff7c3ee96d3e27d8aac03c0ddf11` |
 
 ### Convert with Python instead
@@ -227,7 +232,7 @@ python3 test.py
 python3 converter/test_converter.py
 ```
 
-This branch starts at VI.QSSR v0.2.7 (`ace5421`), because that is the version that was tested. It does not include later VI.QSSR changes, except that the texture bias uses the method from b12. `main` follows the original project, whose [README](https://github.com/Clippy95/VI.QSSR#readme) covers everything not specific to this fork.
+This branch starts at VI.QSSR v0.2.7 (`ace5421`), because that is the version that was tested. It does not include later VI.QSSR changes, except for the texture bias method from b12 and the message for a missing menu. `main` follows the original project, whose [README](https://github.com/Clippy95/VI.QSSR#readme) covers everything not specific to this fork.
 
 ## Credits
 
@@ -239,6 +244,7 @@ This project only joins other people's work together. The two that matter most:
 Also used for this fork:
 
 - [ziernaht](https://github.com/ziernaht): support for FGNG on GTA VI 01.002.001 ([#2](https://github.com/princ3-ali/VI.QSSR/pull/2))
+- [Billyym1](https://github.com/Billyym1): one more known module ([#7](https://github.com/princ3-ali/VI.QSSR/pull/7))
 - [vivr-qssr](https://github.com/johninnl-mirror/vivr-qssr) (GPL-3.0-or-later): version values, signing tool and the preparation method, adapted there from Longshot-PS5 and Mihawk's PS5_Vulkan
 - [AnyPS5](https://github.com/boykopovar/AnyPS5): reference for packet and structure layouts
 - [ps5-tools](https://github.com/CreamyG31337/ps5-tools) (MIT): the first of the two renamed functions

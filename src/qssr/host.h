@@ -31,6 +31,7 @@ static struct qs_report qs_last_report;
 static int qs_last_phase;
 static int64_t qs_next_check;
 static int qs_announced;
+static int64_t qs_no_menu_until;   /* the menu could not be added: say so, once QSSR's state is known */
 static int64_t qs_change_until;
 static int qs_change_target;
 static const uint16_t qs_lines[]={QS_INPUT_LINES};
@@ -72,6 +73,20 @@ static void qs_log_module(const char *path,const uint8_t digest[32]) {
                known->name,fw>>24,fw>>16&255);
 }
 
+/* Before the game loads the module: see that it may. */
+static void qs_allow_module(const char *module) {
+    char folder[64];
+    const char *const paths[]={module,folder};
+    snprintf(folder,sizeof folder,"%.*s",(int)(strrchr(module,'/')-module),module);
+    for (int i=0;i<2;i++) {
+        unsigned was;
+        const enum qs_access now=qs_open_up(paths[i],&was);
+        if (now==QS_ACCESS_UNKNOWN) lg("Permissions of %s: could not be read",paths[i]);
+        else lg("Permissions of %s: %03o%s",paths[i],was,now==QS_ACCESS_FIXED ? ", changed to 777" :
+                now==QS_ACCESS_FAILED ? ", could not be changed to 777" : "");
+    }
+}
+
 /* Check the separate file once per game launch, including when a module of
    the same name is already loaded. Missing files are a normal stock launch. */
 static void qs_begin_launch(const char *title) {
@@ -85,7 +100,7 @@ static void qs_begin_launch(const char *title) {
     qs_available=0;
     qs_module_path=NULL;
     qs_copy_there=qs_uses_copy=qs_fgng_absent=0;
-    qs_say_again=0;
+    qs_say_again=qs_no_menu_until=0;
     qs_launched=now_ms();
     memset(&qs_last_report,0,sizeof qs_last_report);
     qs_selected_offsets=(struct qs_offsets){0};
@@ -111,6 +126,7 @@ static void qs_begin_launch(const char *title) {
         qs_selected_offsets=file.offsets;
         qs_available=1;
         qs_log_module(selected,file.sha256);
+        qs_allow_module(selected);
         char label[48];
         memcpy(qs_module_sdk,file.sdk,sizeof qs_module_sdk);
         lg("Module label: %s",qs_sdk_text(qs_module_sdk,label));
@@ -722,7 +738,7 @@ static int qs_stage_input(int index,int64_t now) {
     if (qs_read(g_base+QS_STATE,&r,sizeof r)) return -1;
     if (!r.enabled || r.error) {
         qs_input_choice=index;
-        notify("QSSR unavailable this session. Input applies on restart.");
+        notify("QSSR unavailable this session (%u, %x). Input applies on restart.",r.phase,(unsigned)r.error);
         return 0;
     }
     if (qs_input_sent || qs_change_until || r.active!=r.requested) {
@@ -804,7 +820,7 @@ static int qs_request(int target,int64_t now) {
     }
     if (qs_read(g_base+QS_STATE,&r,sizeof r)) return -1;
     if (!r.enabled) {
-        notify("QSSR unavailable this session. Setting applies on restart.");
+        notify("QSSR unavailable this session (%u, %x). Setting applies on restart.",r.phase,(unsigned)r.error);
         return 0;
     }
     int mode=qs_provider_mode();
@@ -887,6 +903,37 @@ static void qs_frame_log(const struct qs_report *r) {
     }
 }
 #endif
+/* The two numbers are those of "phase ... failed, rc ..." in the log, so a photo of the message is enough. */
+static void qs_say_unavailable(const struct qs_report *r) {
+    const int denied=(uint32_t)r->error==0x8002000d;
+    if (denied)
+        lg("QSSR: the PS5 refused to load the file: permission denied. %s and its folder should be set to 777",qs_module_path);
+    if (r->phase==QS_DIMENSIONS && r->error==-2)
+        lg("QSSR: a size does not fit. Game canvas %ux%u, input %up, output %dp",r->canvas_w,r->canvas_h,r->input,settings.output);
+    notify("QSSR unavailable (%u, %x)%s. GTA VI kept TAA. See payload.log.",r->phase,(unsigned)r->error,denied ? ": permission denied" : "");
+}
+/* Without the menu, QSSR still runs with the settings read at launch. Tell people
+   what it does and where to change it. After VI.QSSR's own menu fallback. */
+static void qs_no_menu(int64_t now) {
+    lg("Display > Upscaling could not be added. QSSR uses " QS_SETTINGS_PATH " as it was at launch");
+    qs_no_menu_until=now+10000;
+    qs_next_check=0;
+}
+static void qs_say_no_menu(const struct qs_report *r,int64_t now) {
+    if (!qs_no_menu_until) return;
+    const int failed=r->error || r->phase==QS_UNAVAILABLE || r->phase==QS_SELECTED_EARLY || r->phase==QS_DISPATCH;
+    const int drawing=r->enabled && r->active && r->phase==QS_DRAWING && r->frames;
+    const int off=r->enabled && r->phase==QS_STANDBY;
+    if (!failed && !drawing && !off && now<qs_no_menu_until) return;   /* still starting */
+    qs_no_menu_until=0;
+    if (failed)
+        notify("No QSSR menu this time, and QSSR is not running. See payload.log.");
+    else if (off)
+        notify("No QSSR menu this time. QSSR is off. To turn it on, set QSSR=On in " QS_SETTINGS_PATH " and restart GTA VI.");
+    else
+        notify("No QSSR menu this time. %s %dp to %dp. To change it, edit " QS_SETTINGS_PATH " and restart GTA VI.",
+               drawing ? "QSSR is on," : "QSSR is set to",settings.input,settings.output);
+}
 static void qs_tick(int64_t now) {
     if (!qs_installed || (!qs_waiting && now<qs_next_check)) return;
 #ifdef FG_PAD
@@ -927,6 +974,7 @@ static void qs_tick(int64_t now) {
         qs_next_check=0;
         return;
     }
+    qs_say_no_menu(&r,now);
     if (r.phase==QS_SELECTED_EARLY || r.phase==QS_UNAVAILABLE || r.phase==QS_DRAWING ||
         (r.phase>=QS_DIMENSIONS && r.phase<=QS_CONTEXT_CREATE && r.error)) qs_waiting=0;
     qs_follow_change(&r,now);
@@ -979,14 +1027,14 @@ static void qs_tick(int64_t now) {
     } else if (r.phase==QS_SELECTED_EARLY) {
         lg("QSSR: renderer already selected, leaving the current provider in place");
     } else if (r.phase==QS_DISPATCH) {
-        notify("QSSR: dispatch failed. Switch QSSR off under Display > Upscaling.");
+        notify("QSSR: dispatch failed. Switch QSSR off under Display > Upscaling, or set QSSR=Off in settings.txt.");
     } else if (r.phase==QS_ALLOCATE && r.error) {
         notify("QSSR memory allocation failed. GTA VI kept TAA. See payload.log.");
     } else if (r.phase==QS_UNAVAILABLE) {
         lg("QSSR: PSML unavailable, module %x, link %u, rc %x",r.module,r.linked,(uint32_t)r.error);
         if (r.linked==2) notify("QSSR export check failed. GTA VI kept TAA.");
-        else notify("QSSR unavailable. GTA VI kept TAA. See payload.log.");
+        else qs_say_unavailable(&r);
     } else if (!r.enabled && r.error && r.phase>=QS_DIMENSIONS && r.phase<=QS_CONTEXT_CREATE) {
-        notify("QSSR unavailable. GTA VI kept TAA. See payload.log.");
+        qs_say_unavailable(&r);
     }
 }

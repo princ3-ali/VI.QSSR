@@ -4,6 +4,8 @@
 #define QS_MATCH_DIR "src/obj/matched"
 #include "qssr/verify.h"
 #include "qssr/matched.h"
+#include "qssr/access.h"
+#include "fakelib.h"
 struct qs_route { uint32_t site; uint8_t size,before[19],after[19]; };
 #include "qssr_code.h"
 
@@ -172,8 +174,47 @@ static void check_matched(void) {
     puts("Matched copy: only the label differs, own file untouched, cut and changed files refused");
 }
 
+/* On real files. What is inside has to stay the same. */
+static void check_access(void) {
+    static const unsigned modes[]={0644,0600,0666,0444,0000,0711,0755,0555,0777};
+    const char *const dir="src/obj/open", *const file="src/obj/open/module";
+    unsigned was;
+    struct stat st;
+    char text[8]={0};
+    mkdir(dir,0777);
+    FILE *f=fopen(file,"wb"); assert(f && fwrite("QSSR",4,1,f)==1 && !fclose(f));
+    for (unsigned i=0;i<sizeof modes/sizeof *modes;i++) for (int folder=0;folder<2;folder++) {
+        const char *path=folder ? dir : file;
+        const int fine=(modes[i]&0555)==0555;
+        assert(!chmod(path,modes[i]));
+        assert(qs_open_up(path,&was)==(fine ? QS_ACCESS_FINE : QS_ACCESS_FIXED) && was==modes[i]);
+        assert(!stat(path,&st) && (st.st_mode&0777)==(fine ? modes[i] : 0777u));
+        assert(!chmod(path,0777));
+    }
+    f=fopen(file,"rb"); assert(f && fread(text,1,sizeof text,f)==4 && !strcmp(text,"QSSR")); fclose(f);
+    remove(file);
+    assert(qs_open_up(file,&was)==QS_ACCESS_UNKNOWN && !was);
+    rmdir(dir);
+    puts("Permissions: only changed when something is missing, and only the permissions");
+}
+static void check_fakelib(void) {
+    char names[64],few[12];
+    const char *const dir="src/obj/fakelib";
+    assert(fakelib_list(dir,names,sizeof names)==-1 && !names[0]);
+    mkdir(dir,0777);
+    assert(!fakelib_list(dir,names,sizeof names) && !names[0]);
+    static const char *const files[]={"src/obj/fakelib/libSceAgc.sprx","src/obj/fakelib/libSceAgcDriver.sprx","src/obj/fakelib/._hidden"};
+    for (int i=0;i<3;i++) { FILE *f=fopen(files[i],"wb"); assert(f); fclose(f); }
+    assert(fakelib_list(dir,names,sizeof names)==2 && strstr(names," libSceAgc.sprx") && strstr(names," libSceAgcDriver.sprx") && !strstr(names,"hidden"));
+    assert(fakelib_list(dir,few,sizeof few)==2 && strlen(few)<sizeof few);
+    for (int i=0;i<3;i++) remove(files[i]);
+    rmdir(dir);
+    puts("Backport folder: missing, empty and filled passed");
+}
 int main(int argc,char **argv) {
     check_matched();
+    check_access();
+    check_fakelib();
     check_symbols();
     check_label();
     check_hash();
