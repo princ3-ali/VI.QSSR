@@ -1,6 +1,6 @@
 # VI.QSSR for FGNG
 
-Runs Sony's QSSR upscaler and [FGNG](https://github.com/Swordpdf/ps5-fgng) frame generation **side by side** in GTA VI, on a base PS5. I use it on firmware **7.40** and, as an experiment, on **4.03**.
+Runs Sony's QSSR upscaler and [FGNG](https://github.com/Swordpdf/ps5-fgng) frame generation **side by side** in GTA VI, on a base PS5. I use it on firmware **7.40** and **4.03**.
 
 I made this fork to use QSSR and FGNG together on my PS5, which is on firmware 7.40. [VI.QSSR](https://github.com/Clippy95/VI.QSSR) by Clippy95 brings QSSR to the game, and [FGNG](https://github.com/Swordpdf/ps5-fgng) by Swordpdf brings the frame generation. Both wanted the same places in the game's memory, so I changed VI.QSSR to make room for FGNG. FGNG's own files are used as released.
 
@@ -109,7 +109,7 @@ The original module fails on older firmware for two reasons: its version fields 
 
 | Firmware | What changes | Tested |
 | --- | --- | --- |
-| 4.03 | version, 20 functions added, 2 renamed | yes, experimental |
+| 4.03 | version, 20 functions added, 2 renamed | yes |
 | 7.00 to 11.60 | version, 11 functions added, 2 renamed | not in this form, see below |
 | 12.00 or newer | version only | no. The same file was [reported to work on 14.40](https://github.com/Clippy95/VI.QSSR/issues/15) |
 
@@ -166,7 +166,7 @@ python3 /path/to/converter/prepare_for_vi_qssr.py /path/to/libScePsmlMfsr2b.prx 
 
 - **Black screen at launch:** here GTA VI itself often starts with a black screen that never ends, also without any mods. Close the game and start it again.
 - **The backport matters:** the one I tested brings its own newer `libSceAgc` and `libSceAgcDriver` in its `fakelib` folder. A backport without them is not tested.
-- **Experimental:** only short runs so far. In earlier tests the game once loaded forever with FGNG, and crashed once with both. The cause is not known, so save often.
+- **Save often:** in early tests the game got stuck loading once with FGNG, and crashed once with both. The cause is not known.
 
 ### Other firmware
 
