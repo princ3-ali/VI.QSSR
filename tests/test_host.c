@@ -595,8 +595,7 @@ int main(void) {
             }
             memcpy(&initial,state,sizeof initial);
             assert(initial.report.linked==1 && (intptr_t)initial.api.dispatch==0x10140+moved);
-            assert(notice_count==!tested);
-            if (!tested) assert(strstr(notice,"Untested QSSR module"));
+            assert(!notice_count);        /* a converted module is normal here: named in the log, no message */
             assert(!strcmp(initial.module,want));
             assert(!strcmp(QS_SETTINGS_PATH,"/data/VI-QSSR/settings.txt"));
             assert(!strcmp(QS_SETTINGS_PATH ".tmp","/data/VI-QSSR/settings.txt.tmp"));
@@ -621,13 +620,13 @@ int main(void) {
         qs_start();
         assert(checked==4 && qs_available && qs_installed && writes==NR && notice_count==1);
     }
-    puts("Both PRX paths, SHA-256 logging, tested priority, moved exports, warning, settings and failure messages passed");
+    puts("Both PRX paths, SHA-256 logging, tested priority, moved exports, settings and failure messages passed");
     reset(); file_result=QS_FILE_UNTESTED; preloaded=1;
     qs_begin_launch("PPSA01547"); qs_start();
-    assert(!writes && !qs_available && !qs_installed && notice_count==2 && strstr(notice,"exports differ"));
+    assert(!writes && !qs_available && !qs_installed && notice_count==1 && strstr(notice,"exports differ"));
     file_result=QS_FILE_OK;
     qs_begin_launch("PPSA01547"); qs_start();
-    assert(qs_installed && notice_count==2);
+    assert(qs_installed && notice_count==1);
     reset(); packets[0]=1; qs_start(); assert(!writes && !qs_installed);
     reset(); arena[0]=1; qs_start(); assert(!writes && !qs_installed);
     reset(); state[0]=1; qs_start(); assert(!writes && !qs_installed);

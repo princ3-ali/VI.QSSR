@@ -1,24 +1,24 @@
 # VI.QSSR for FGNG
 
-Runs Sony's QSSR upscaler and [FGNG](https://github.com/Swordpdf/ps5-fgng) frame generation **side by side** in GTA VI, on a base PS5 with firmware **7.40**.
+Runs Sony's QSSR upscaler and [FGNG](https://github.com/Swordpdf/ps5-fgng) frame generation **side by side** in GTA VI, on a base PS5. I use it on firmware **7.40** and, as an experiment, on **4.03**.
 
 I made this fork to use QSSR and FGNG together on my PS5, which is on firmware 7.40. [VI.QSSR](https://github.com/Clippy95/VI.QSSR) by Clippy95 brings QSSR to the game, and [FGNG](https://github.com/Swordpdf/ps5-fgng) by Swordpdf brings the frame generation. Both wanted the same places in the game's memory, so I changed VI.QSSR to make room for FGNG. FGNG's own files are used as released.
 
-The QSSR module did not load on 7.40 either, so I backported it: the [converter](#the-module-converter) makes your own copy of the module work on 7.40. Reported to work on 8.00 as well. It may or may not work on other firmware versions around that, because I could only test 7.40 myself. With some logs (`/data/VI-QSSR/payload.log`), I may be able to get it to work on other versions.
+The QSSR module did not load on 7.40 either, so I backported it: the [converter](#the-module-converter) makes your own copy of the module work on older firmware. I could only test 7.40 and 4.03 myself. Reported to work on 8.00 as well. Other versions may or may not work. With some logs (`/data/VI-QSSR/payload.log`), I may be able to get it to work on them.
 
 > [!IMPORTANT]
-> A research project, provided as is, with no guarantee of support. I tested it on one console only. Save your game first. No Sony or Rockstar files are included, and none will be provided.
+> A research project, provided as is, with no guarantee of support. I tested it on two consoles only. Save your game first. No Sony or Rockstar files are included, and none will be provided.
 
 **On this page:** [Setup](#setup) · [Settings](#settings) · [Check that it works](#how-to-check-that-qssr-is-working) · [Tested](#tested) · [How it runs beside FGNG](#how-it-runs-beside-fgng) · [The module converter](#the-module-converter) · [Results](#results) · [Build](#build) · [Credits](#credits)
 
 ## Setup
 
-1. Convert your own `libScePsmlMfsr2b.prx` (decrypted or fake-signed) with the **[converter](https://princ3-ali.github.io/VI.QSSR/)**. It runs in your browser and uploads nothing.
+1. Convert your own `libScePsmlMfsr2b.prx` (decrypted or fake-signed) with the **[converter](https://princ3-ali.github.io/VI.QSSR/)**. Choose your firmware there. It runs in your browser and uploads nothing. If you already have a converted file that works, keep it.
 2. With the game closed, copy the result to `/data/VI-QSSR/libScePsmlMfsr2b.prx` on the PS5.
 3. Get latest FGNG elf from sword's Discord, and the `.elf` file from the [latest release](https://github.com/princ3-ali/VI.QSSR/releases/latest). Load both, then start the game. Keep FGNG's **Launch Render Size** at **As shipped**. On GTA VI 01.002.001 you need FGNG 1.0.1-lsfg4 or newer: test versions such as test7 and test8 do not start beside QSSR there.
 4. Under **Settings → Display → Upscaling**, turn on QSSR and choose your settings. Size changes need a game restart.
 
-The "untested module" warning is expected, because the converted file differs from the original. VI.QSSR saves its settings and `payload.log` in `/data/VI-QSSR/`.
+The log calls the converted file "untested". That is expected, because it differs from the original. VI.QSSR saves its settings and `payload.log` in `/data/VI-QSSR/`.
 
 ## Settings
 
@@ -64,7 +64,7 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 
 | Line | Meaning |
 | --- | --- |
-| `Selected ... SHA-256 c70fa503...` | Your converted module is the same file I tested. It says "untested", which is expected. |
+| `Selected ... (untested) SHA-256 ...` | Your converted module was found. Compare the number with the [checksums](#checksums). "Untested" is expected. |
 | `FGNG is in this game. QSSR goes in after it` | FGNG and QSSR are in the game together |
 | `Display > Upscaling ready (behind FGNG)` | The QSSR settings were added to the menu |
 
@@ -72,7 +72,7 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 
 | Line | Meaning |
 | --- | --- |
-| `rc 80020063` | The console refused the module. Check that you copied the converted file, not the original. |
+| `rc 80020063` | The console refused the module. Check that you copied the converted file, not the original, and that you chose your own firmware in the converter. |
 | `QSSR unavailable. GTA VI kept TAA.` | QSSR did not start. The lines above it usually show why. |
 | `set FGNG's Launch Render Size to As shipped` | Change that setting in FGNG, then restart the game |
 | `FGNG is loaded but not in this game` | FGNG did not start in this game |
@@ -87,6 +87,7 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 | | |
 | --- | --- |
 | Ran on | base PS5 on 7.40, GTA VI `PPSA38500` 01.003.001, FGNG 1.0.1-lsfg4, 1.0.1-lsfg4-test8 and 1.0.1-lsfg4-test8-logs |
+| Also ran on | base PS5 on 4.03, GTA VI `PPSA38500` 01.003.001, FGNG 1.0.1-lsfg4. See [firmware 4.03](#firmware-403) |
 | Reported to work on | firmware 8.00, GTA VI `PPSA01547` 01.003.001, FGNG test 7 |
 | Sizes tested | include 1008p input and 1800p output |
 | Also worked with | [VIModLoader](https://github.com/flashierpeak/VIModLoader) and the Real Vehicles Pack, [OpenLeonidaMenu](https://github.com/jamesst20/OpenLeonidaMenu/releases/tag/v0.8.1-menu) v0.8.1 |
@@ -104,11 +105,18 @@ The fork also adds 1008p input, 1800p output and the QSSR Sharp Textures switch.
 
 ## The module converter
 
-The original module fails on 7.40 for two reasons: its version fields say it was built for a newer SDK, and it imports functions that 7.40 does not export. The converter:
+The original module fails on older firmware for two reasons: its version fields say it was built for a newer SDK, and it imports functions that the older firmware does not export. What the converter does depends on the firmware you choose:
 
-- lowers the two version fields
-- adds replacements for the missing functions inside the module, so no fakelib is needed
-- points two renamed functions at the older versions that 7.40 has
+| Firmware | What changes | Tested |
+| --- | --- | --- |
+| 4.03 | version, 20 functions added, 2 renamed | yes, experimental |
+| 7.00 to 11.60 | version, 11 functions added, 2 renamed | not in this form, see below |
+| 12.00 or newer | version only | no. The same file was [reported to work on 14.40](https://github.com/Clippy95/VI.QSSR/issues/15) |
+
+- The version is set to SDK 4.00, which is what the backported game itself has.
+- Until 31 December 2026 the converter set it to 2.00. That file worked on 7.40, and was reported to work on 8.00. The file for 7.00 to 11.60 is otherwise the same, but with 4.00 it has not run on a console yet.
+- The functions are added inside the module, so no fakelib is needed for them.
+- Two renamed functions are pointed at their older versions.
 
 The upscaling code is not changed. Encrypted modules are refused.
 
@@ -124,41 +132,54 @@ The upscaling code is not changed. Encrypted modules are refused.
 | `3sssb+7Wn9M` | \_\_std\_find\_trivial\_8 | rewritten |
 | `dbOlWdppb4o` | sceAgcCreateInterpolantMapping\_10000 | older version, `pdEV7bI6COI` |
 | `vieBRwlh1Lw` | sceAgcUpdateInterpolantMapping\_10000 | older version, `SbuY2jN+axQ` |
+| **Only for 4.03:** | | |
+| `tU5e3f9gSiU` | sceKernelIsTrinityMode | always "no". The only one of these nine that QSSR was found to call |
+| `W0WEyog0f74` | sceAgcAcquireMemSetEngine | rewritten |
+| `hFQ9pUxoLQ4`, `NKIzURsgV7I` | sceAgcGetSemaphoreLabel, sceAgcGetGsOversubscription | return an error |
+| `-KRzWekV120` | sceAgcDcbSetIndexSize\_0600 | does nothing |
+| `pxx-GoOSdw4`, `8Kly1JrJUlw`, `BYcSvEsINWU`, `N7M3+N-sBCw` | sceAgc(Acb/Dcb)(Set/Push)MarkerSpan | do nothing |
 
-**Limits.** The memory clear only handles one repeated 32-bit value, and does nothing for other patterns. QSSR recorded two fills per frame in these tests. On this console the two interpolant functions exist, but nobody has checked whether QSSR calls them.
+**Limits.** The memory clear only handles one repeated 32-bit value, and does nothing for other patterns. QSSR recorded two fills per frame in these tests. On 7.40 the two interpolant functions exist, but nobody has checked whether QSSR calls them.
 
 ### Checksums
 
 | File | SHA-256 |
 | --- | --- |
 | Original, the one VI.QSSR lists as tested | `3e038374368d196c9bc42cc0167e80a63f29d4413d7110e4233b3bfb3ae25a18` |
-| Converted, the one that ran on 7.40 | `c70fa5037452c17a2f2b56e81e338f04438fff7c3ee96d3e27d8aac03c0ddf11` |
+| Converted for 4.03, ran on 4.03 | `03f12be1f7fa6310abc07b6416fed9548bebe4e3a6bd31ad34bc45c15b5df5d6` |
+| Converted for 7.00 to 11.60 | `421bc99ed46e4a329dd9db32480309ba77eb864d8936d9092846914722106033` |
+| Converted for 12.00 or newer | `c386a4b246226c14611b22d98c578fe1bbbd2b3a83bd8b1c83ca0485fd84878b` |
+| From the earlier converter, ran on 7.40 | `c70fa5037452c17a2f2b56e81e338f04438fff7c3ee96d3e27d8aac03c0ddf11` |
 
 ### Convert with Python instead
 
-The script makes the same file as the page. It needs Python 3.9 or newer, a C++20 compiler, zlib and a copy of [vivr-qssr](https://github.com/johninnl-mirror/vivr-qssr) (tested with commit `3936cd9`), whose signing tool it uses.
+The script makes the same files as the page. It needs Python 3.9 or newer, a C++20 compiler, zlib and a copy of [vivr-qssr](https://github.com/johninnl-mirror/vivr-qssr) (tested with commit `3936cd9`), whose signing tool it uses.
 
 ```sh
 cd vivr-qssr
-python3 /path/to/converter/prepare_for_vi_qssr.py /path/to/libScePsmlMfsr2b.prx --add-missing
+python3 /path/to/converter/prepare_for_vi_qssr.py /path/to/libScePsmlMfsr2b.prx --firmware 7.40
 ```
 
 `converter/shim.c` is the source of the replacements, and `converter/build_shim.py` checks that it compiles to the bytes in the converter.
 
-### Other firmware
+### Firmware 4.03
 
-I tested only 7.40, on one base PS5. Reported to work on 8.00 as well. The converter always makes the same file, whatever the firmware.
+- **Black screen at launch:** here GTA VI itself often starts with a black screen that never ends, also without any mods. Close the game and start it again.
+- **The backport matters:** the one I tested brings its own newer `libSceAgc` and `libSceAgcDriver` in its `fakelib` folder. A backport without them is not tested.
+- **Experimental:** only short runs so far. In earlier tests the game once loaded forever with FGNG, and crashed once with both. The cause is not known, so save often.
+
+### Other firmware
 
 Facts that may help anyone who wants to try another version:
 
-- The replacements are inside the module, and its calls go straight to them.
+- The added functions are inside the module, and its calls go straight to them.
 - The two older interpolant functions exist on 7.40 (this test) and on 11.60 ([AnyPS5](https://github.com/boykopovar/AnyPS5) notes from a console).
 - [ps5-tools](https://github.com/CreamyG31337/ps5-tools) reports wrong colours in one other game after the same interpolant rename.
 - [VI.QSSR #23](https://github.com/Clippy95/VI.QSSR/pull/23) has a different converter, which its author reports booting on 10.01.
 
 ## Results
 
-One console, one game version, normal play.
+On 7.40: one console, one game version, normal play.
 
 ### Does QSSR really run on the GPU?
 

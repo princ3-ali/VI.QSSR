@@ -78,14 +78,14 @@ def main():
     image=output.read_bytes()
     required=[b"VI.QSSR.elf",b"/data/VI-QSSR/libScePsmlMfsr2b.prx",b"/data/QSSR/libScePsmlMfsr2b.prx",
               b"/data/VI-QSSR/settings.txt",b"/data/VI-QSSR/settings.txt.tmp",b"/data/VI-QSSR/payload.log",
-              b"Untested QSSR module",b"01.003.001",b"01.002.001"]
+              b"01.003.001",b"01.002.001"]
     for marker in required:
         if marker not in image:
             raise ValueError("Missing standalone path or name "+repr(marker))
     for marker in (b"/data/QSSR/settings.txt",b"/data/QSSR/payload.log",
                    b"leonida-ee.elf",b"Unlock hidden settings=1",b"LEONIDA PLAY",b"HairStudio",
                    b"LooseVI",b"/data/leonida-ee/payload.log",b"vip_weather",
-                   b"/data/leonida-ee/qssr/",b"/data/gtavi-qssr/",b"gtavi-qssr.elf"):
+                   b"/data/leonida-ee/qssr/",b"/data/gtavi-qssr/",b"gtavi-qssr.elf",b"Untested QSSR module"):
         if marker in image:
             raise ValueError("Unexpected combined feature in image "+repr(marker))
     if (b"QSSR: surface " in image)!=args.debug or (b"QSSR input busy" in image)!=args.live_input:

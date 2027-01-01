@@ -102,8 +102,6 @@ static void qs_begin_launch(const char *title) {
         qs_selected_offsets=file.offsets;
         qs_available=1;
         qs_log_module(selected,file.sha256,result==QS_FILE_OK);
-        if (result==QS_FILE_UNTESTED)
-            notify("Untested QSSR module. Visual glitches or crashes are possible.");
         break;
     case QS_FILE_MISSING:
         notify("Missing " QS_MODULE ". Place it in " QS_DATA_DIR "/ or " QS_ALT_DIR "/.");

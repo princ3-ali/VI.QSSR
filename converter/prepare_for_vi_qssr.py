@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Prepare your own libScePsmlMfsr2b.prx, decrypted or fake-signed, for VI.QSSR.
 
-Run it from the root of the extracted vivr-qssr source folder:
+Run it from the root of the extracted vivr-qssr source folder, with your firmware:
 
-    python3 ~/Downloads/prepare_for_vi_qssr.py ~/Downloads/decrypted.prx
+    python3 ~/Downloads/prepare_for_vi_qssr.py ~/Downloads/decrypted.prx --firmware 7.40
 
 It does the same job as vivr-qssr's native/tools/prepare_qssr.py (GPL-3.0-or-later,
-from which the version values and tool commands come), with two differences:
+from which the tool commands come), with three differences:
+  * it marks the module as SDK 4.00 instead of 2.00
   * it does not insist on one exact build of the module, so nobody has confirmed
     the result for your build
   * it puts the trailing version records where VI.QSSR expects them
-Add --add-missing on older firmware to include replacements for system functions
-it does not have. Only 7.40 is tested.
-The input file is never changed.
+Below 12.00 it also adds replacements for system functions that the firmware does not
+have. From 12.00 on only the version is changed. The input file is never changed.
 """
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
@@ -26,7 +26,7 @@ import tempfile
 
 NAME = "libScePsmlMfsr2b.prx"
 KNOWN = (0x13590001, 0x13000062)    # version fields in the build vivr-qssr supports
-LOWERED = (0x08050001, 0x02000009)  # values vivr-qssr writes instead
+LOWERED = (0x09040001, 0x04000031)  # SDK 4.00, as the GTA VI backports have
 PT_LOAD, PT_DYNAMIC, PT_DYNLIBDATA, PT_VERSION = 1, 2, 0x61000002, 0x6FFFFF01
 SELF_MAGICS = (0xEEF51454, 0x1D3D154F)
 # The eight functions VI.QSSR needs (src/qssr/exports.h)
@@ -68,6 +68,35 @@ SHIM_AT = {
     "fxmF53LHALE": ("__std_max_4u", 0x250),
     "3sssb+7Wn9M": ("__std_find_trivial_8", 0x270),
 }
+# Firmware 4.03 lacks nine more. Only the first is ever called by QSSR.
+EXTRA = (
+    ("tU5e3f9gSiU", "sceKernelIsTrinityMode", "31c0c3"),                # xor eax,eax; ret: not a Pro
+    # if ((packet[0] >> 8 & 0xff) != 0x58) return 0x8a6c000c;
+    # packet[1] = (packet[1] & 0x7fffffff) | engine << 31; return 0;
+    ("W0WEyog0f74", "sceAgcAcquireMemSetEngine", "b80c006c8a807f015875118b47040fbaf01fc1e61f09f089470431c0c3"),
+    ("hFQ9pUxoLQ4", "sceAgcGetSemaphoreLabel", "b849006c8ac3"),         # return 0x8a6c0049
+    ("NKIzURsgV7I", "sceAgcGetGsOversubscription", "b80c006c8ac3"),     # return 0x8a6c000c
+    # mov rax,[rdi+0x10]; ret: the buffer's next free place, with nothing recorded
+    ("-KRzWekV120", "sceAgcDcbSetIndexSize_0600", "488b4710c3"),
+    ("pxx-GoOSdw4", "sceAgcAcbSetMarkerSpan", "488b4710c3"),
+    ("8Kly1JrJUlw", "sceAgcAcbPushMarkerSpan", "488b4710c3"),
+    ("BYcSvEsINWU", "sceAgcDcbSetMarkerSpan", "488b4710c3"),
+    ("N7M3+N-sBCw", "sceAgcDcbPushMarkerSpan", "488b4710c3"),
+)
+
+
+def with_extra():
+    """SHIM and SHIM_AT with the nine added. Equal code is stored once."""
+    code, at, seen = bytearray(SHIM), dict(SHIM_AT), {}
+    for nid, name, text in EXTRA:
+        if text not in seen:
+            code += b"\xcc" * (-len(code) % 16)
+            seen[text] = len(code)
+            code += bytes.fromhex(text)
+        at[nid] = (name, seen[text])
+    return bytes(code), at
+
+
 # Newer shader-mapping functions, pointed at the older versions of the same functions
 # (ps5-tools does this for the first). Upscaling should not need them.
 RENAME = {
@@ -116,8 +145,9 @@ def lower_versions(data):
     return bytes(elf), old
 
 
-def add_missing(data):
+def add_missing(data, added=None):
     """Put SHIM after the module's code and point the missing imports at it."""
+    SHIM, SHIM_AT = added or (globals()["SHIM"], globals()["SHIM_AT"])
     headers = program_headers(data)
     execs = [i for i, h in enumerate(headers) if h[0] == PT_LOAD and h[1] & 1]
     need(len(execs) == 1, "Expected one code segment")
@@ -399,24 +429,43 @@ def unwrap(data):
     return bytes(out)
 
 
+def relabel(data):
+    """Change only the version fields, in the file as it is."""
+    plain = unwrap(data) if struct.unpack_from("<I", data.ljust(4, b"\0"))[0] in SELF_MAGICS else data
+    lowered, old = lower_versions(plain)
+    need(old[1] > LOWERED[1], "The version in this file was changed already. Use the original module")
+    if plain is data:
+        return None, lowered, old
+    at = [off for t, _f, off, _va, size in program_headers(plain) if t == PT_DYNLIBDATA and size >= 24][0]
+    need(data.count(plain[at:at + 24]) == 1, "The version fields were not found in this file")
+    out = bytearray(data)
+    struct.pack_into("<II", out, data.index(plain[at:at + 24]) + 16, *LOWERED)
+    return bytes(out), lowered, old
+
+
 def main():
     parser = argparse.ArgumentParser(description="Prepare a decrypted QSSR module for VI.QSSR")
     parser.add_argument("source", type=Path, help="your module, decrypted or fake-signed")
     parser.add_argument("--out", type=Path, default=Path.home() / "Downloads" / "VI-QSSR-ready")
-    parser.add_argument("--add-missing", action="store_true",
-                        help="add replacements for functions firmware 7.40 lacks (experimental)")
+    parser.add_argument("--firmware", type=float, required=True, help="your PS5's firmware, for example 7.40")
     args = parser.parse_args()
+    need(args.firmware == 4.03 or args.firmware >= 7, "Below 7.00 only 4.03 is supported")
     data = args.source.expanduser().read_bytes()
     print(f"Input:  {len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}")
     signed = struct.unpack_from("<I", data.ljust(4, b"\0"))[0] in SELF_MAGICS
-    elf, old = lower_versions(unwrap(data) if signed else data)
-    need(not signed or tuple(old) != LOWERED, "This module was converted already")
+    need((unwrap(data) if signed else data).find(SHIM) < 0,
+         "This is a converted copy. Use the original module, before any conversion")
+    if args.firmware >= 12:
+        result, elf, old = relabel(data)
+    else:
+        result = None
+        elf, old = lower_versions(unwrap(data) if signed else data)
+        elf = add_missing(elf, with_extra() if args.firmware == 4.03 else None)
     note = "same as the known build" if old == KNOWN else "different from the known build"
     print("Version fields: 0x%08x 0x%08x (%s)" % (*old, note))
-    if args.add_missing:
-        elf = add_missing(elf)
-    with tempfile.TemporaryDirectory(prefix="vi-qssr-") as directory:
-        result = place_version_records(wrap(elf, Path.cwd(), Path(directory)), elf)
+    if result is None:
+        with tempfile.TemporaryDirectory(prefix="vi-qssr-") as directory:
+            result = place_version_records(wrap(elf, Path.cwd(), Path(directory)), elf)
     check_like_vi_qssr(result)
     args.out.mkdir(parents=True, exist_ok=True)
     target = args.out / NAME

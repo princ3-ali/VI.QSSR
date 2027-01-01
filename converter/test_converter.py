@@ -24,8 +24,11 @@ const page=require("fs").readFileSync(process.argv[1],"utf8");
 const core=/<script id="core">([\s\S]*?)<\/script>/.exec(page);
 const Q=new Function((core?core[1]:page)+";return QSSR")();
 const out=JSON.parse(require("fs").readFileSync(0,"utf8")).map(x=>{
-  try { const r=Q.convert(new Uint8Array(Buffer.from(x,"base64")));
-    return {file:Buffer.from(r.file).toString("base64"),input:r.input,output:r.output,tested:r.tested,report:r.report}; }
+  const data=new Uint8Array(Buffer.from(x.data,"base64"));
+  try { if (x.way==="new") { const m=Q.readModule(data), r=Q.mark(data,m);
+      return {file:Buffer.from(r.file).toString("base64"),input:m.input,output:r.output,same:r.proven,report:[]}; }
+    const r=Q.convert(data,x.way==="old");
+    return {file:Buffer.from(r.file).toString("base64"),input:r.input,output:r.output,same:r.same,report:r.report}; }
   catch(e) { if(!(e instanceof Q.Refused)) throw e; return {refused:e.message}; }});
 console.log(JSON.stringify(out));
 """
@@ -33,7 +36,7 @@ console.log(JSON.stringify(out));
 
 def module(rng):
     """A PRX with imports called through stubs, called directly and stored as pointers."""
-    nids = list(S["SHIM_AT"]) + list(S["RENAME"])
+    nids = list(S["SHIM_AT"]) + list(S["RENAME"]) + [e[0] for e in S["EXTRA"]]
     used = rng.sample(nids, rng.randint(1, len(nids)))
     others = ["%011d" % i for i in range(rng.randint(0, 5))]
     names = used + others
@@ -140,9 +143,9 @@ def container(elf):
     return bytes(whole)
 
 
-def script(data):
+def script(data, old):
     with contextlib.redirect_stdout(io.StringIO()) as said:
-        elf = S["add_missing"](S["lower_versions"](data)[0])
+        elf = S["add_missing"](S["lower_versions"](data)[0], S["with_extra"]() if old else None)
         result = S["place_version_records"](container(elf), elf)
         S["check_like_vi_qssr"](result)
     return result, dict((n, int(c)) for n, c in re.findall(r"  (\S+): .*? from (\d+) place", said.getvalue()))
@@ -154,15 +157,18 @@ def main():
     good, bad = [], []
     for _ in range(400):
         m = module(rng)
+        way = rng.choice(["mid", "old"])
         try:
-            good.append((m, *script(m)))
+            good.append((way, m, *script(m, way == "old")))
             if rng.random() < .3:                           # the same module, fake-signed
                 signed = S["place_version_records"](container(m), m)
                 assert S["unwrap"](signed) == m
-                good.append((signed, *good[-1][1:]))
+                good.append((way, signed, *good[-1][2:]))
+                good.append(("new", signed, S["relabel"](signed)[0], {}))
+                good.append(("new", m, S["place_version_records"](container(S["relabel"](m)[1]), S["relabel"](m)[1]), {}))
         except ValueError:
-            bad.append(m)
-    base = good[0][0]
+            bad.append((way, m))
+    unfit, bad, base = bad, [], good[0][1]
     for at in (0, 4, 16, 18, 32, 54):                       # not a decrypted PS5 module
         bad.append(base[:at] + bytes([base[at] ^ 1]) + base[at + 1:])
     signed = S["place_version_records"](container(base), base)
@@ -170,16 +176,17 @@ def main():
         bad.append(signed[:64] + bytes([signed[64] | bit]) + signed[65:])
     bad += [signed[:n] for n in (40, 200, 900, len(signed) // 2)]
     bad += [base[:n] for n in (0, 10, 64, 200, len(base) // 2, len(base) - 1)]
-    bad += [base.replace(b"qK6Ll0jePDs", b"qK6Ll0jePDx"), good[0][1], b"\x14\x54\xf5\xee" + bytes(100), rng.randbytes(5000), base + b"x"]
+    bad += [base.replace(b"qK6Ll0jePDs", b"qK6Ll0jePDx"), good[0][2], b"\x14\x54\xf5\xee" + bytes(100), rng.randbytes(5000), base + b"x"]
+    bad = unfit + [(way, m) for m in bad for way in ("mid", "old", "new")]
     run = subprocess.run(["node", "-e", NODE, str(page)], text=True, capture_output=True,
-                         input=json.dumps([base64.b64encode(m).decode() for m in [g[0] for g in good] + bad]))
+                         input=json.dumps([{"way": x[0], "data": base64.b64encode(x[1]).decode()} for x in good + bad]))
     assert run.returncode == 0, run.stderr[-2000:]
     answers = json.loads(run.stdout)
-    for (m, want, uses), got in zip(good, answers):
+    for (way, m, want, uses), got in zip(good, answers):
         assert "refused" not in got, got
         assert base64.b64decode(got["file"]) == want
         assert got["input"] == hashlib.sha256(m).hexdigest() and got["output"] == hashlib.sha256(want).hexdigest()
-        assert {r["name"]: r["uses"] for r in got["report"]} == uses and not got["tested"]
+        assert {r["name"]: r["uses"] for r in got["report"]} == uses and not got["same"]
     for got in answers[len(good):]:
         assert "refused" in got, got.get("output")
     print(f"{len(good)} modules converted to the same bytes, {len(bad)} unusable files refused")

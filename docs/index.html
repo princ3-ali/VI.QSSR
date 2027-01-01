@@ -6,7 +6,6 @@
 <!-- No request leaves this page, so a chosen file cannot either. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
 <title>QSSR module converter</title>
-<meta name="claude:search" content="A tool that converts a PS5 QSSR library module so that it loads on firmware 7.40. A person drops in their own libScePsmlMfsr2b.prx, decrypted or fake-signed, watches five steps on a blue line, and saves the converted file. Everything runs in the browser. Also known as a PRX backport or PSML converter page.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#101214,#f1f3f5);--dim:light-dark(#555c64,#a9b2bb);--line:light-dark(#0a5cff,#3f82ff);--field:#0a4fe0;--soft:light-dark(#eef1f4,#1a1f27);--good:light-dark(#007a45,#3ecb87);--bad:light-dark(#c4170f,#ff7168)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -44,33 +43,51 @@ header{padding-block:clamp(28px,5vw,56px) 24px}
 #steps li.bad b{color:var(--bad)}
 @media(max-width:680px){#tool{grid-template-columns:minmax(0,1fr)}#drop{min-height:270px}}
 </style>
+<style>#steps li{padding-bottom:20px}#steps li:last-child{padding-bottom:0}#steps button{min-height:0}</style>
+<style>
+#fw{border:0;margin-block:0;padding-block:0 clamp(24px,4vw,40px);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 clamp(16px,3vw,32px)}
+#fw legend{font-weight:800;font-size:20px;padding:0;margin-bottom:10px}
+#fw label{display:flex;gap:12px;align-items:flex-start;padding:14px 0;border-top:3px solid color-mix(in srgb,var(--ink) 18%,transparent);cursor:pointer;color:var(--dim);font-size:15px}
+#fw label:has(:checked){border-top-color:var(--line)}
+#fw input{appearance:none;flex:none;width:22px;height:22px;margin:1px 0 0;border:3px solid var(--dim);border-radius:50%;background:var(--bg);cursor:pointer}
+#fw input:checked{border:7px solid var(--line)}
+#fw b{display:block;color:var(--ink);font-size:16px}
+#others{grid-column:1/-1;color:var(--dim);font-size:15px;margin:4px 0 0}
+@media(max-width:680px){#fw{grid-template-columns:minmax(0,1fr)}}
+table{border-collapse:collapse;width:100%}
+</style>
 <main>
 <header class="in">
   <h1>QSSR module converter</h1>
-  <p>Makes your own copy of <code>libScePsmlMfsr2b.prx</code> load on PS5 firmware 7.40. The file stays on your device: this page does the work in your browser and sends nothing.</p>
+  <p>Makes your own copy of <code>libScePsmlMfsr2b.prx</code> load in a backported GTA VI. The file stays on your device: this page does the work in your browser and sends nothing.</p>
 </header>
+<fieldset id="fw" class="in">
+  <legend>Your PS5's firmware</legend>
+  <label><input type="radio" name="fw" value="new"><span><b>12.00 or newer</b>The same file was reported to work on 14.40. Other versions are untested.</span></label>
+  <label><input type="radio" name="fw" value="mid"><span><b>7.00 to 11.60</b>The earlier version of this file worked on 7.40, and was reported to work on 8.00. This one is not tested yet.</span></label>
+  <label><input type="radio" name="fw" value="old"><span><b>4.03</b>Tested on 4.03. Experimental.</span></label>
+  <p id="others">Other versions below 7.00 are not supported. If you have a converted file that already works, keep it.</p>
+</fieldset>
 <section id="tool" class="in" aria-label="Convert a module">
   <div id="drop">
     <div>
-      <strong id="head" role="status">Drop your module here</strong>
-      <p id="note">You bring the file. It can be decrypted or fake-signed, and it must come from a copy you own.</p>
+      <strong id="head" role="status">Choose your firmware first</strong>
+      <p id="note">Then drop your own <code>libScePsmlMfsr2b.prx</code> here. It can be decrypted or fake-signed, and has to be the original, not a converted copy.</p>
     </div>
-    <p>Tested on firmware 7.40. Reported to work on 8.00 as well. Save your game before you try it.</p>
+    <p>Save your game before you try the result. A crash is possible.</p>
     <div><input type="file" id="file"><label class="pick" for="file" id="picktext">Choose file</label></div>
   </div>
   <ol id="steps">
+    <li><b>Choose your firmware</b><span>It decides what has to change</span></li>
     <li><b>Read the module</b><span>Checks that it is the QSSR library</span></li>
-    <li><b>Lower the version stamp</b><span>Older firmware refuses newer modules</span></li>
-    <li><b>Add the missing functions</b><span>Small replacements, built into the module</span></li>
-    <li><b>Pack it for the console</b><span>The container that jailbroken consoles load</span></li>
+    <li><b id="s2">Convert it</b><span id="s2n">Only what your firmware needs</span></li>
     <li><b>Check the result</b><span>The same checks VI.QSSR makes</span></li>
   </ol>
 </section>
-
 <style>
 #result{background:var(--soft);padding-block:clamp(28px,4vw,48px)}
 #verdict{font-size:clamp(22px,3vw,28px);font-weight:800;line-height:1.2;margin-bottom:8px}
-#save{background:var(--field);color:#fff}
+#save{background:var(--field);color:#fff}#copy{background:none;color:var(--ink);box-shadow:inset 0 0 0 2px var(--dim)}
 .row{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:18px 0 22px}
 dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 18px;margin:0 0 22px}
 dt{color:var(--dim)}dd{margin:0;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;overflow-wrap:anywhere}
@@ -80,11 +97,10 @@ th{font-size:14px;color:var(--dim);font-weight:600;border:0}td:first-child{overf
 </style>
 <section id="result" hidden aria-label="Result"><div class="in">
   <p id="verdict"></p><p id="meaning"></p>
-  <div class="row"><button id="save" type="button">Save the converted module</button><span id="saved" role="status"></span></div>
-  <dl><dt>Your file, SHA-256</dt><dd id="insum"></dd><dt>Converted, SHA-256</dt><dd id="outsum"></dd><dt>Version stamp</dt><dd id="stamp"></dd></dl>
-  <table><thead><tr><th>Function</th><th>What was done</th><th>Places used</th></tr></thead><tbody id="rows"></tbody></table>
+  <div class="row"><button id="save" type="button">Save the converted module</button><button id="copy" type="button">Copy details</button><span id="saved" role="status"></span></div>
+  <dl><dt>Firmware chosen</dt><dd id="chosen"></dd><dt>Version label, before</dt><dd id="before"></dd><dt>Version label, now</dt><dd id="after"></dd><dt>Your file, SHA-256</dt><dd id="insum"></dd><dt>Converted, SHA-256</dt><dd id="outsum"></dd></dl>
+  <table id="added" hidden><thead><tr><th>Function</th><th>What was done</th><th>Places used</th></tr></thead><tbody id="rows"></tbody></table>
 </div></section>
-
 <style>
 #guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,4vw,48px);padding-block:clamp(32px,5vw,60px)}
 #guide ul{margin:0;padding-left:1.1em}#guide li{margin-bottom:9px}
@@ -93,18 +109,17 @@ footer{border-top:10px solid var(--line);padding-block:24px 36px;color:var(--dim
 </style>
 <section id="guide" class="in">
   <div><h2>What you need</h2><ul>
-    <li>Your own <code>libScePsmlMfsr2b.prx</code>, decrypted or fake-signed. This page cannot open encrypted files, and nobody here can send you one.</li>
-    <li>A jailbroken base PS5, not a Pro, on 7.40. Reported to work on 8.00 as well.</li>
-    <li>VI.QSSR, and your own dumped copy of GTA VI.</li></ul></div>
+    <li>Your own original <code>libScePsmlMfsr2b.prx</code>. This page cannot open encrypted files, and nobody here can send you one.</li>
+    <li>A jailbroken base PS5, not a Pro.</li>
+    <li>VI.QSSR, and a backported copy of GTA VI that already runs.</li></ul></div>
   <div><h2>Where it goes</h2><ul>
-    <li>Close the game.</li>
-    <li>Copy the converted file to <code>/data/VI-QSSR/libScePsmlMfsr2b.prx</code> on the PS5.</li>
+    <li>Save your game, then close it. A crash is possible later.</li>
+    <li>Copy the converted file to <code>/data/VI-QSSR/libScePsmlMfsr2b.prx</code> on the PS5. Keep a copy of the old one.</li>
     <li>Load VI.QSSR, then start the game.</li>
-    <li>VI.QSSR says "untested module". That is expected, because the file no longer matches the original.</li></ul></div>
-  <div><h2>Know the limits</h2><ul>
-    <li>Tested on one base PS5 with 7.40, in GTA VI 01.003.001. Reported to work on 8.00 as well. Other firmware may or may not work.</li>
-    <li>Save your game first. A crash is possible.</li>
-    <li>The memory clear replacement handles one repeated value. That covers what QSSR recorded in the tests.</li>
+    <li>VI.QSSR calls the file "untested" in its log. That is expected.</li></ul></div>
+  <div><h2>Then tell us</h2><ul>
+    <li>Whether QSSR works, with the text from "Copy details".</li>
+    <li>The full <code>payload.log</code>, if it does not.</li>
     <li>Don't share the converted file. It still holds Sony's code.</li></ul></div>
 </section>
 </main>
@@ -112,15 +127,17 @@ footer{border-top:10px solid var(--line);padding-block:24px 36px;color:var(--dim
 
 <script id="core">
 "use strict";
-/* Browser version of converter/prepare_for_vi_qssr.py --add-missing. The container
+/* Browser version of converter/prepare_for_vi_qssr.py. The container
    follows self_container.cpp of ps5-native-app-boilerplate, Copyright (C) 2026
    BlackBearReloaded, as shipped in vivr-qssr. SPDX-License-Identifier: GPL-3.0-or-later */
 const QSSR = (() => {
   const LOAD = 1, DYNAMIC = 2, DYNLIBDATA = 0x61000002, VERSION = 0x6fffff01;
-  const LOWERED = [0x08050001, 0x02000009];
+  const LOWERED = [0x09040001, 0x04000031];
   const EXPORTS = ["qK6Ll0jePDs", "P8Nv6GNg6Ik", "xzuzGRZyEtc", "gSu+8EdfrVI",
                    "+f2lu7RLR8w", "TYJO30eBgDU", "SRRwSchoJ8Q", "PZazHznDmRk"];
-  const TESTED = "c70fa5037452c17a2f2b56e81e338f04438fff7c3ee96d3e27d8aac03c0ddf11";
+  /* What the known module becomes: for 7.00 to 11.60, and for 4.03 */
+  const SAME = "421bc99ed46e4a329dd9db32480309ba77eb864d8936d9092846914722106033";
+  const TESTED_403 = "03f12be1f7fa6310abc07b6416fed9548bebe4e3a6bd31ad34bc45c15b5df5d6";
   /* Compiled from converter/shim.c */
   const SHIM = Uint8Array.from("4885ff7403c6070031c0c3ccccccccccb80c006c8a4885ff74150fb64f01c1e10881f90037000075064889770831c0c3b80c006c8a4885ff74320fb64f01c1e10881f9003700007523b8fff0ffbf234704400fb6ce89cac1e21ec1e10709d181e1000f004009c1894f0431c0c3ccccccb80c006c8a4885ff74290fb64f01c1e10881f900370000751ab8fff0ffff2347044080e60f400fb6cec1e10809c1894f0431c0c3ccccccccccccccccccccccccb80c006c8a4885ff74290fb64f01c1e10881f900370000751ab8fffffff92347044080e603400fb6cec1e11909c1894f0431c0c3cccccccccccccccccccccccc0fb6465b4885c07423488b4e1831d2813cd1c2010000750c8b74d10483e60f83fe02740c48ffc24839d075e331c0eb05b808000000890731c0c3cccccccccccc5541574156415541545350488b47104885c90f84f1000000448b02443942040f85e4000000443942080f85da0000004439420c0f85d00000004889cb4989f44989fe488b4f1840b50141b900feff034989c744894424044c39cb41bd00feff034c0f42eb4889ca4829c24883fa1b7f3c498b46204885c00f848f000000418b763083c607498b56284c89f7ffd041b900feff03448b442404498b4610498b4e184889ca4829c24883fa1c7c60488d501c40f6c5014c0f45f831f64c39eb400f95c6c1e61f81c6000030c04b8d3c2c49895610c700005005c089700444894008c7400c000000004489601049c1ec2031ed44896014448968184889d04989fc4c29eb0f8550ffffffeb034989c74c89f84883c4085b415c415d415e415f5dc3cccc31c04839f7740d8b0f39c10f47c14883c704ebeec3cccccccccccccccccccccc4889f84839f77411483910740c4883c0084839f075f24889f0c3".match(/../g), h => parseInt(h, 16));
   const SHIM_AT = {
@@ -136,6 +153,10 @@ const QSSR = (() => {
     "fxmF53LHALE": ["__std_max_4u", 592],
     "3sssb+7Wn9M": ["__std_find_trivial_8", 624],
   };
+  /* Firmware 4.03: the same, and EXTRA of the script */
+  const OLD = {SHIM: Uint8Array.from("4885ff7403c6070031c0c3ccccccccccb80c006c8a4885ff74150fb64f01c1e10881f90037000075064889770831c0c3b80c006c8a4885ff74320fb64f01c1e10881f9003700007523b8fff0ffbf234704400fb6ce89cac1e21ec1e10709d181e1000f004009c1894f0431c0c3ccccccb80c006c8a4885ff74290fb64f01c1e10881f900370000751ab8fff0ffff2347044080e60f400fb6cec1e10809c1894f0431c0c3ccccccccccccccccccccccccb80c006c8a4885ff74290fb64f01c1e10881f900370000751ab8fffffff92347044080e603400fb6cec1e11909c1894f0431c0c3cccccccccccccccccccccccc0fb6465b4885c07423488b4e1831d2813cd1c2010000750c8b74d10483e60f83fe02740c48ffc24839d075e331c0eb05b808000000890731c0c3cccccccccccc5541574156415541545350488b47104885c90f84f1000000448b02443942040f85e4000000443942080f85da0000004439420c0f85d00000004889cb4989f44989fe488b4f1840b50141b900feff034989c744894424044c39cb41bd00feff034c0f42eb4889ca4829c24883fa1b7f3c498b46204885c00f848f000000418b763083c607498b56284c89f7ffd041b900feff03448b442404498b4610498b4e184889ca4829c24883fa1c7c60488d501c40f6c5014c0f45f831f64c39eb400f95c6c1e61f81c6000030c04b8d3c2c49895610c700005005c089700444894008c7400c000000004489601049c1ec2031ed44896014448968184889d04989fc4c29eb0f8550ffffffeb034989c74c89f84883c4085b415c415d415e415f5dc3cccc31c04839f7740d8b0f39c10f47c14883c704ebeec3cccccccccccccccccccccc4889f84839f77411483910740c4883c0084839f075f24889f0c3cccccccccccc31c0c3ccccccccccccccccccccccccccb80c006c8a807f015875118b47040fbaf01fc1e61f09f089470431c0c3ccccccb849006c8ac3ccccccccccccccccccccb80c006c8ac3cccccccccccccccccccc488b4710c3".match(/../g), h => parseInt(h, 16)),
+    SHIM_AT: {...SHIM_AT, "tU5e3f9gSiU": ["sceKernelIsTrinityMode", 656], "W0WEyog0f74": ["sceAgcAcquireMemSetEngine", 672], "hFQ9pUxoLQ4": ["sceAgcGetSemaphoreLabel", 704], "NKIzURsgV7I": ["sceAgcGetGsOversubscription", 720], "-KRzWekV120": ["sceAgcDcbSetIndexSize_0600", 736], "pxx-GoOSdw4": ["sceAgcAcbSetMarkerSpan", 736], "8Kly1JrJUlw": ["sceAgcAcbPushMarkerSpan", 736], "BYcSvEsINWU": ["sceAgcDcbSetMarkerSpan", 736], "N7M3+N-sBCw": ["sceAgcDcbPushMarkerSpan", 736]}};
+  const NOW = {SHIM, SHIM_AT};
   const RENAME = {
     "dbOlWdppb4o": ["sceAgcCreateInterpolantMapping_10000", "pdEV7bI6COI"],
     "vieBRwlh1Lw": ["sceAgcUpdateInterpolantMapping_10000", "SbuY2jN+axQ"],
@@ -258,7 +279,7 @@ const QSSR = (() => {
     return {out, old};
   }
 
-  function addMissing(data) {
+  function addMissing(data, {SHIM, SHIM_AT} = NOW) {
     const headers = programHeaders(data), v = view(data);
     const execs = headers.map((h, i) => i).filter(i => headers[i].type === LOAD && headers[i].flags & 1);
     need(execs.length === 1, "The module does not have exactly one code segment.");
@@ -419,95 +440,150 @@ const QSSR = (() => {
     need(hasCode && hasMeta, "The result failed its check: code or metadata.");
   }
 
-  function convert(data) {
+  function convert(data, old) {
     need(data.length >= 64, "This file is too small to be the module.");
     const magic = view(data).u32(0);
-    if (magic === 0xeef51454 || magic === 0x1d3d154f) {
-      need(hex(sha256(data)) !== TESTED, "This file is already the converted module. Copy it to the PS5 as it is.");
-    }
     const signed = magic === 0xeef51454 || magic === 0x1d3d154f, plain = signed ? unwrap(data) : data;
     const input = hex(sha256(data)), lowered = lowerVersions(plain);
-    need(!signed || lowered.old.some((n, i) => n !== LOWERED[i]), "This module was converted already.");
-    const added = addMissing(lowered.out), file = wrap(added.out);
+    need(find(plain, SHIM) < 0, "This is a converted copy. Use the original module, before any conversion.");
+    const added = addMissing(lowered.out, old ? OLD : NOW), file = wrap(added.out);
     check(file);
     const output = hex(sha256(file));
-    return {file, input, output, tested: output === TESTED, old: lowered.old, report: added.report, before: data.length};
+    return {file, input, output, same: output === (old ? TESTED_403 : SAME), old: lowered.old, report: added.report, before: data.length};
   }
-  return {convert, sha256, hex, unwrap, lowerVersions, addMissing, wrap, check, Refused, TESTED};
+
+  /* From 12.00 on: mark the module as SDK 4.00, change nothing else. */
+  const KNOWN_PLAIN = "96737639dc36877090bd6ebec843f4865d5eadceee2376f35910afa11eecc332";
+  const SELF = m => m === 0xeef51454 || m === 0x1d3d154f;
+  const label = n => (n >>> 24).toString(16) + "." + ((n >>> 16) & 0xff).toString(16).padStart(2, "0");
+
+  const TARGET = [0x09040001, 0x04000031];
+  const PROVEN = "c386a4b246226c14611b22d98c578fe1bbbd2b3a83bd8b1c83ca0485fd84878b";
+
+  function readModule(data) {
+    need(data.length >= 64, "This file is too small to be the module.");
+    const plain = SELF(view(data).u32(0)) ? unwrap(data) : data;
+    const {old} = lowerVersions(plain);
+    need(find(plain, SHIM) < 0, "This is a converted copy. Use the original module, before any conversion.");
+    need(old[1] > TARGET[1], "The version label in this file was changed already. Use the original module.");
+    return {plain, old, input: hex(sha256(data)), known: hex(sha256(plain)) === KNOWN_PLAIN};
+  }
+
+  function mark(data, module) {
+    const block = programHeaders(module.plain).find(h => h.type === DYNLIBDATA && h.size >= 24);
+    const want = module.plain.slice(), w = view(want), signed = SELF(view(data).u32(0));
+    TARGET.forEach((n, i) => w.set32(block.off + 16 + i * 4, n));
+    let file;
+    if (signed) {                       /* keep the file's own container, change the label inside it */
+      const old = module.plain.subarray(block.off, block.off + 24), at = find(data, [...old]);
+      need(at >= 0 && find(data, [...old], at + 1) < 0, "The version fields were not found in this file.");
+      file = data.slice();
+      const f = view(file);
+      TARGET.forEach((n, i) => f.set32(at + 16 + i * 4, n));
+    } else file = wrap(want);
+    check(file);
+    const back = unwrap(file);
+    need(back.length === want.length && back.every((v, i) => v === want[i]), "The result failed its check: contents.");
+    const output = hex(sha256(file));
+    return {file, output, proven: output === PROVEN};
+  }
+  return {readModule, mark, label, TARGET, convert, sha256, hex, unwrap, lowerVersions, addMissing, wrap, check, Refused};
 })();
 </script>
 <script>
 {
   const $ = id => document.getElementById(id), steps = [...document.querySelectorAll("#steps li")];
-  let result = null, turn = 0;
+  const full = v => QSSR.label(v[1]) + "  (" + v.map(n => "0x" + n.toString(16).padStart(8, "0")).join(" ") + ")";
+  const steps_ = {
+    new: ["Change the version label", "Nothing else. Your firmware should have the rest"],
+    mid: ["Convert it", "Lower the version, add missing functions, pack it again"],
+    old: ["Convert it", "As for 7.00, with nine more functions"]};
+  const names = {new: "12.00 or newer", mid: "7.00 to 11.60", old: "4.03 (experimental)"};
+  let result = null, turn = 0, file = null;
+  const fw = () => document.querySelector("[name=fw]:checked")?.value;
   const mark = (n, bad) => steps.forEach((li, i) => { li.className = i < n ? "done" : bad && i === n ? "bad" : ""; });
   const say = (head, note) => { $("head").textContent = head; $("note").textContent = note; };
+  const stamp = v => full(v);
 
-  function show(name, r) {
-    say("Converted", name);
-    $("picktext").textContent = "Choose another file";
-    $("verdict").textContent = r.tested ? "Identical to the module tested on 7.40" : "Converted, but not a version that was tested";
-    $("verdict").style.color = r.tested ? "var(--good)" : "";
-    $("meaning").textContent = r.tested ? "Every byte matches the file that ran QSSR in GTA VI on a real console."
-      : "The result passed every check here. Your module differs from the one that ran on a console, so whether it works is not known.";
-    $("insum").textContent = r.input;
-    $("outsum").textContent = r.output;
-    $("stamp").textContent = r.old.map(n => "0x" + n.toString(16).padStart(8, "0")).join(" ") + " lowered to 0x08050001 0x02000009";
-    $("rows").replaceChildren(...r.report.map(f => {
-      const tr = document.createElement("tr");
-      for (const t of [f.name, f.renamed ? "Points to the older version" : "Replacement added", f.uses])
-        tr.append(Object.assign(document.createElement("td"), {textContent: t}));
-      return tr;
-    }));
-    $("saved").textContent = "";
-    $("result").hidden = false;
+  function make(data) {
+    if (fw() === "new") {
+      const module = QSSR.readModule(data), r = QSSR.mark(data, module);
+      return {file: r.file, input: module.input, output: r.output, before: module.old, after: QSSR.TARGET, report: [],
+        head: r.proven ? "Identical to a file that worked on 14.40" : "Converted, but not a version that was tested",
+        text: r.proven ? "Every byte matches the file reported to run QSSR in GTA VI on a base PS5 with firmware 14.40." : "Only the version label was changed, and the result passed every check here. Your module differs from the one reported to work, so whether it works is not known.", good: r.proven};
+    }
+    const old = fw() === "old", r = QSSR.convert(data, old);
+    if (old) return {file: r.file, input: r.input, output: r.output, before: r.old, after: QSSR.TARGET, report: r.report,
+      head: r.same ? "Identical to the module tested on 4.03" : "Converted, but not a version that was tested",
+      text: r.same ? "Every byte matches the file that ran QSSR in GTA VI on a base PS5 with firmware 4.03." : "Every missing function was added, and the result passed every check here. Your module differs from the one that ran on a console, so whether it works is not known.", good: r.same};
+    return {file: r.file, input: r.input, output: r.output, before: r.old, after: QSSR.TARGET, report: r.report,
+      head: "Converted",
+      text: "Every missing function was added, and the result passed every check here. " + (r.same ? "This module worked on 7.40 with an earlier version label. With the new label, 4.00, it has not been tested yet. If you have a converted file that already works, keep it." : "Your module differs from the one that ran on 7.40, so whether it works is not known."), good: false};
   }
 
-  async function take(file) {
-    if (!file) return;
-    const mine = ++turn;
-    result = null;
-    $("result").hidden = true;
-    mark(0);
+  async function go() {
+    const mine = ++turn, which = fw();
+    result = null; $("result").hidden = true;
+    $("s2").textContent = (steps_[which] || ["Convert it"])[0];
+    $("s2n").textContent = (steps_[which] || ["", "Only what your firmware needs"])[1];
+    if (!which) { mark(0); return say("Choose your firmware first", file ? file.name + " is ready." : "Then drop your module here."); }
+    mark(1);
+    if (!file) return say("Drop your module here", "Your own original libScePsmlMfsr2b.prx, decrypted or fake-signed. Not a converted copy.");
     say("Converting…", file.name);
     try {
       if (file.size > 64 << 20) throw new QSSR.Refused("This file is far too large to be the module.");
       const data = new Uint8Array(await file.arrayBuffer());
       await new Promise(r => setTimeout(r, 30));
       if (mine !== turn) return;
-      const r = QSSR.convert(data);
-      mark(5);
-      result = r;
-      show(file.name, r);
+      const r = make(data);
+      mark(4); result = r;
+      say("Converted", file.name);
+      $("picktext").textContent = "Choose another file";
+      $("verdict").textContent = r.head; $("verdict").style.color = r.good ? "var(--good)" : "";
+      $("meaning").textContent = r.text;
+      $("chosen").textContent = names[which];
+      $("before").textContent = stamp(r.before); $("after").textContent = stamp(r.after);
+      $("insum").textContent = r.input; $("outsum").textContent = r.output;
+      $("added").hidden = !r.report.length;
+      $("rows").replaceChildren(...r.report.map(f => {
+        const tr = document.createElement("tr");
+        for (const t of [f.name, f.renamed ? "Points to the older version" : "Replacement added", f.uses])
+          tr.append(Object.assign(document.createElement("td"), {textContent: t}));
+        return tr;
+      }));
+      $("saved").textContent = "";
+      $("result").hidden = false;
     } catch (e) {
       if (mine !== turn) return;
-      mark(0, true);
+      mark(1, true);
       say("Not converted", e instanceof QSSR.Refused ? e.message + " Nothing was saved." : "Something went wrong in this page: " + e.message);
       $("picktext").textContent = "Choose another file";
     }
   }
+  const take = f => { if (f) { file = f; go(); } };
 
+  for (const r of document.querySelectorAll("[name=fw]")) { r.checked = false; r.addEventListener("change", go); }
   $("file").addEventListener("change", e => { take(e.target.files[0]); e.target.value = ""; });
   for (const t of ["dragenter", "dragover"]) addEventListener(t, e => { e.preventDefault(); $("drop").classList.add("over"); });
   addEventListener("dragleave", e => { if (!e.relatedTarget) $("drop").classList.remove("over"); });
   addEventListener("drop", e => { e.preventDefault(); $("drop").classList.remove("over"); take(e.dataTransfer.files[0]); });
 
-  $("save").addEventListener("click", async () => {
+  $("save").addEventListener("click", () => {
     if (!result) return;
-    const filename = "libScePsmlMfsr2b.prx", blob = new Blob([result.file], {type: "application/octet-stream"});
-    if (window.claude?.use) {                       /* a copy hosted on claude.ai cannot start downloads itself */
-      try {
-        const downloads = await window.claude.use("downloads");
-        if (!downloads) throw 0;
-        await downloads.save({filename, data: blob});
-        $("saved").textContent = "Saved.";
-      } catch { $("saved").textContent = "This hosted copy could not save the file. Download the page and open it on your computer."; }
-      return;
-    }
-    const a = Object.assign(document.createElement("a"), {href: URL.createObjectURL(blob), download: filename});
+    const a = Object.assign(document.createElement("a"), {download: "libScePsmlMfsr2b.prx",
+      href: URL.createObjectURL(new Blob([result.file], {type: "application/octet-stream"}))});
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    $("saved").textContent = "Look in your downloads for " + filename + ".";
+    $("saved").textContent = "Look in your downloads for " + a.download + ". Remove any (1) from the name.";
+  });
+  $("copy").addEventListener("click", async () => {
+    const lines = ["QSSR converter, test version", ...[...document.querySelectorAll("#result dt")].map(t => t.textContent + ": " + t.nextElementSibling.textContent)].join("\n");
+    let ok = true;
+    try { await navigator.clipboard.writeText(lines); } catch {
+      const t = Object.assign(document.createElement("textarea"), {value: lines});
+      document.body.append(t); t.select(); ok = document.execCommand("copy"); t.remove();
+    }
+    $("saved").textContent = ok ? "Copied." : "Copying did not work. Select the lines below instead.";
   });
 }
 </script>
