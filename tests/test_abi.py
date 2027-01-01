@@ -155,12 +155,10 @@ def check(base, offsets, iw, ih, oh):
     write(raw+112,'Q',target+128)
     write(raw+136,'Q',target+192)
     write(state,'BBHH',1,offsets['standby'],ow,oh)
-    # The simulated startup has already latched the preset. Put a different
-    # size in the inactive copy to catch unintended changes on an Off/On.
-    live_input = bool(int(re.search(r'#define QS_BUILT_LIVE_INPUT ([01])',header)[1]))
+    # Start at a different size. The display rebuild has to pick up the one asked for.
     other = 960 if ih==480 else 480
     other_bits = struct.unpack('<I',struct.pack('<f',other/2160))[0]
-    initial,requested = ((other,other_bits),(ih,input_bits)) if live_input else ((ih,input_bits),(other,other_bits))
+    initial,requested = (other,other_bits),(ih,input_bits)
     for f,v in [('report.input',initial[0]),('report.input_scale',initial[1]),('output_lines',oh),('output_scale',output_bits),
                 ('input_lines',requested[0]),('input_scale',requested[1])]:
         write(state+offsets[f],'I',v)

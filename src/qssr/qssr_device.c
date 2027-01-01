@@ -16,13 +16,11 @@ QS_GAME uint16_t qs_mask_slot;
 QS_GAME void qs_continue_startup(void);
 QS_GAME uintptr_t qs_update_dimensions(void *settings);
 
-/* A normal Off/On rebuild keeps the input latched by qs_begin.
-   Only experimental builds can change that size in a running game. */
+/* Every display rebuild picks up the input chosen last. The QSSR context
+   depends on the output size only, so it stays as it is. */
 uintptr_t qs_resize(void *settings) {
     if (qs.report.enabled) {
-#ifdef VI_QSSR_LIVE_INPUT
         qs.report.input_pair=__atomic_load_n(&qs.input_request,__ATOMIC_ACQUIRE);
-#endif
         qs.report.active=__atomic_load_n(&qs.report.requested,__ATOMIC_ACQUIRE);
         qs.report.phase=qs.report.active ? QS_BOUND : QS_STANDBY;
         qs.report.stage=0;

@@ -1,6 +1,9 @@
 /* Public table fixtures contain only mock metadata. No PRX needed. */
+#define _DEFAULT_SOURCE
 #include <assert.h>
+#define QS_MATCH_DIR "src/obj/matched"
 #include "qssr/verify.h"
+#include "qssr/matched.h"
 struct qs_route { uint32_t site; uint8_t size,before[19],after[19]; };
 #include "qssr_code.h"
 
@@ -108,8 +111,71 @@ static void check_hash(void) {
     fclose(f);
 }
 
+static void check_label(void) {
+    struct container {
+        struct qs_self_header self;
+        struct qs_self_segment segments[1];
+        struct qs_elf_header elf;
+        struct qs_phdr ph[2];
+        uint32_t meta[16];
+    } file={
+        .self={.magic=0xeef51454u,.size=sizeof file,.count=1},
+        .segments={{0x800,offsetof(struct container,meta),sizeof file.meta,sizeof file.meta}},
+        .elf={.ident="\177ELF\2\1",.count=2},
+        .ph={{.type=1,.va=META_VA,.filesz=sizeof file.meta},{.type=0x61000002,.va=META_VA+16,.filesz=32}},
+        .meta={[4]=32,[6]=0x3c13f4bf,[8]=0x13090001,[9]=0x12000064}
+    };
+    for (int i=0;i<5;i++) {
+        struct container bad=file;
+        uint32_t sdk[2]={0};
+        if (i==1) bad.meta[6]=0;
+        if (i==2) bad.ph[1].va=META_VA+48;
+        if (i==3) bad.segments[0].offset=UINT64_MAX-8;
+        if (i==4) bad.ph[1].type=0;
+        FILE *f=tmpfile();
+        assert(f && fwrite(&bad,sizeof bad,1,f)==1);
+        assert(qs_prx_label(f,sdk)==(i ? 0 : offsetof(struct container,meta)+32) && sdk[1]==(i ? 0u : 0x12000064u) && sdk[0]==(i ? 0u : 0x13090001u));
+        fclose(f);
+    }
+}
+
+static void write_file(const char *path,const uint8_t *data,size_t n) {
+    FILE *f=fopen(path,"wb");
+    assert(f && fwrite(data,1,n,f)==n && !fclose(f));
+}
+/* Files of sizes around the buffer, the label inside it and across its edge. */
+static void check_matched(void) {
+    static const char own[]="src/obj/own.bin";
+    static uint8_t data[20000],back[20000];
+    const uint32_t want[2]={0x08050001,0x02000009};
+    const struct { size_t n; uint64_t at; } cases[]={{20000,100},{20000,4092},{8192,4096},{4097,4089},{12288,12280}};
+    for (size_t i=0;i<sizeof data;i++) data[i]=(uint8_t)(i*31+(i>>8));
+    for (size_t c=0;c<sizeof cases/sizeof *cases;c++) {
+        const size_t n=cases[c].n; const uint64_t at=cases[c].at;
+        uint32_t label[2]={0};
+        remove(QS_MATCH_PATH); rmdir(QS_MATCH_DIR);
+        write_file(own,data,n);
+        assert(!qs_same_but_label(own,QS_MATCH_PATH,at,label));
+        assert(qs_make_matched(own,at,want) && qs_same_but_label(own,QS_MATCH_PATH,at,label) && !memcmp(label,want,8));
+        FILE *f=fopen(QS_MATCH_PATH,"rb");
+        assert(f && fread(back,1,sizeof back,f)==n && !fclose(f));
+        assert(!memcmp(back+at,want,8) && !memcmp(back,data,at) && !memcmp(back+at+8,data+at+8,n-at-8));
+        struct stat st; assert(!stat(QS_MATCH_PATH,&st) && (st.st_mode&0777)==0777 && !stat(QS_MATCH_DIR,&st) && (st.st_mode&0777)==0777);
+        assert(access(QS_MATCH_PATH ".tmp",F_OK));
+        f=fopen(own,"rb"); assert(f && fread(back,1,sizeof back,f)==n && !memcmp(back,data,n) && !fclose(f));
+        data[at-1]^=1; write_file(own,data,n); assert(!qs_same_but_label(own,QS_MATCH_PATH,at,label)); data[at-1]^=1;
+        write_file(own,data,n-1); assert(!qs_same_but_label(own,QS_MATCH_PATH,at,label));
+        assert(!qs_make_matched(own,0,want) && !qs_make_matched("src/obj/none",at,want));
+        write_file(own,data,at+4); assert(!qs_make_matched(own,at,want) && access(QS_MATCH_PATH ".tmp",F_OK));
+    }
+    remove(own); remove(QS_MATCH_PATH); rmdir(QS_MATCH_DIR);
+    puts("Matched copy: only the label differs, own file untouched, cut and changed files refused");
+}
+
 int main(int argc,char **argv) {
+    check_matched();
     check_symbols();
+    check_label();
     check_hash();
     struct qs_module_info file;
     assert(qs_verify_module("README.md",QS_MODULE_BYTES,qs_module_sha256,&file)==QS_FILE_INVALID);
@@ -128,6 +194,7 @@ int main(int argc,char **argv) {
         assert(qs_verify_module(path,QS_MODULE_BYTES+1,qs_module_sha256,&file)==QS_FILE_UNTESTED);
         assert(!memcmp(&file.offsets,&qs_reference,sizeof file.offsets));
         assert(!memcmp(file.sha256,qs_module_sha256,sizeof file.sha256));
+        assert(file.sdk[0]==0x13090001 && file.sdk[1]==0x12000064);
         puts("Reference PRX fingerprint and public table agree on all eight exports");
     }
 }

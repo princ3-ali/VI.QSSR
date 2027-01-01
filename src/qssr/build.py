@@ -170,7 +170,7 @@ def routes(spec, text, symbols, state):
     # Publish activation only after installing the entire budget.
     yield startup
 
-def build_version(ver, text=None, *, debug=False, live_input=False):
+def build_version(ver, text=None, *, debug=False):
     spec = VERSIONS[ver]
     game = spec['game']
     pool_sites = spec['pool_sites']
@@ -178,7 +178,7 @@ def build_version(ver, text=None, *, debug=False, live_input=False):
     game_dir = src/'game'/ver
     code,limit,state,end,pm4,pm4_end=layout(ver)
     work.mkdir(parents=True,exist_ok=True)
-    menu.generate(work,live_input=live_input)
+    menu.generate(work)
     script = 'ENTRY(qs_after_pool)\n'
     for name, addr in dict(game,qs=state).items():
         script+=f'{name} = {addr:#x};\n'
@@ -192,7 +192,6 @@ def build_version(ver, text=None, *, debug=False, live_input=False):
     # The target CPU supports POPCNT for the alignment check.
     flags=['-fomit-frame-pointer','-mpopcnt']
     if debug: flags.append('-DVI_QSSR_DEBUG')
-    if live_input: flags.append('-DVI_QSSR_LIVE_INPUT')
     blob,symbols,(code_pieces,code_fixups)=compile_device('qssr',code,limit,here,work,game_dir,'-Oz',*flags)
     # Keep the packet validator separate from the startup adapter. The
     # space between them belongs to another Leonida setting.
@@ -242,11 +241,7 @@ def build_version(ver, text=None, *, debug=False, live_input=False):
     pool_start=len(entries)-1-len(pool_sites)
     if tuple(row[0] for row in entries[pool_start:-1])!=pool_sites:
         raise ValueError('Budget must be applied as a group before startup')
-    lines=[f'#define QS_BUILT_LIVE_INPUT {int(live_input)}',
-           '#if defined(VI_QSSR_LIVE_INPUT) != QS_BUILT_LIVE_INPUT',
-           '#error "Rebuild the QSSR adapter and menu with the same live input setting as the host"',
-           '#endif',
-           f'#define QS_POOL_START {pool_start}u',
+    lines=[f'#define QS_POOL_START {pool_start}u',
            f'#define QS_POOL_COUNT {len(pool_sites)}u',
            f'#define QS_POOL_MIB {(POOL_BYTES-RESERVE)>>20}u',
            f'#define QS_POOL_4K_MIB {(POOL_BYTES-RESERVE_4K)>>20}u',
@@ -269,7 +264,7 @@ def build_version(ver, text=None, *, debug=False, live_input=False):
     print(f'QSSR: {mode}, {len(menu.INPUTS)} input sizes, {len(entries)} graphics sites, {len(blob)} adapter + {len(packets)} frame bytes, {len(wait)} waiting')
     return entries
 
-def build(elf=None, module=None, *, debug=False, live_input=False):
+def build(elf=None, module=None, *, debug=False):
     if module is not None:
         path=Path(module)
         tested=path.stat().st_size==MODULE_SIZE and hashlib.sha256(path.read_bytes()).hexdigest()==MODULE_HASH
@@ -277,7 +272,7 @@ def build(elf=None, module=None, *, debug=False, live_input=False):
     verified_ver, text = identify_elf(elf) if elf is not None else (None, None)
     results = {}
     for ver in VERSIONS:
-        results[ver] = build_version(ver, text if ver == verified_ver else None, debug=debug, live_input=live_input)
+        results[ver] = build_version(ver, text if ver == verified_ver else None, debug=debug)
     return results
 
 if __name__=='__main__':
@@ -286,6 +281,5 @@ if __name__=='__main__':
     parser.add_argument('elf',nargs='?',help='optionally verify a local GTA VI ELF')
     parser.add_argument('module',nargs='?',help='optionally identify a local PSML revision')
     parser.add_argument('--debug',action='store_true')
-    parser.add_argument('--live-input',action='store_true')
     args=parser.parse_args()
-    build(args.elf,args.module,debug=args.debug,live_input=args.live_input)
+    build(args.elf,args.module,debug=args.debug)

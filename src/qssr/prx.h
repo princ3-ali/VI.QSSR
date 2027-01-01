@@ -148,3 +148,28 @@ static int qs_prx_offsets(FILE *f,uint64_t length,struct qs_offsets *out) {
     }
     return 0;
 }
+
+/* The SDK version the module says it was built with, {PS4, PS5}. The console
+   compares it when the game loads the module. Returns where it is in the file, 0 = not found. */
+static uint64_t qs_prx_label(FILE *f,uint32_t out[2]) {
+    struct qs_self_header self;
+    struct qs_self_segment seg[64];
+    struct qs_elf_header elf;
+    struct qs_phdr ph[64];
+    if (fseek(f,0,SEEK_SET) || fread(&self,sizeof self,1,f)!=1 || !self.count || self.count>64 ||
+        fread(seg,sizeof *seg,self.count,f)!=self.count || fread(&elf,sizeof elf,1,f)!=1 ||
+        memcmp(elf.ident,"\177ELF\2\1",6) || !elf.count || elf.count>64 ||
+        fread(ph,sizeof *ph,elf.count,f)!=elf.count) return 0;
+    for (unsigned i=0;i<elf.count;i++) for (unsigned j=0;ph[i].type==0x61000002 && j<self.count;j++) {
+        const unsigned index=(seg[j].flags>>20)&0xfff;
+        uint32_t words[6];
+        if (!(seg[j].flags&0x800) || index>=elf.count || ph[index].type!=1 || seg[j].stored!=seg[j].size ||
+            ph[i].va<ph[index].va || !qs_in_range(ph[i].va-ph[index].va,sizeof words,seg[j].size)) continue;
+        const uint64_t at=seg[j].offset+(ph[i].va-ph[index].va);
+        if (at>LONG_MAX || fseek(f,(long)at,SEEK_SET) || fread(words,sizeof words,1,f)!=1 || words[2]!=0x3c13f4bf) return 0;
+        out[0]=words[4];
+        out[1]=words[5];
+        return at+16;
+    }
+    return 0;
+}

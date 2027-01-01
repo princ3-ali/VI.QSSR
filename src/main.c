@@ -25,7 +25,7 @@
 #include "proc_list.h"
 #include "paths.h"
 #define OLD_LOGS 2
-#define VERSION "0.2.7-fgng26"
+#define VERSION "0.2.7-fgng27"
 #define LOCK_PORT 47992
 #define LE_LOCK_PORT 47991
 static const char g_build[]="VI.QSSR " VERSION;
@@ -79,6 +79,8 @@ int main(void) {
     mkdir(QS_DATA_DIR,0777);
     log_open();
     notify("v" VERSION " loaded. Waiting for GTA VI.");
+    uint32_t fw=kernel_get_fw_version();
+    lg("Console firmware %x.%02x",fw>>24,fw>>16&255);
     pid_t pid=find_gta();
     int first=pid>0;
     for (;;) {

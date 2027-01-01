@@ -26,7 +26,6 @@ def main():
     p.add_argument("--tools",type=Path,default=ROOT.parent/"FreeSync-14.23",
                    help="directory containing sdk and ps5-payload-sdk")
     p.add_argument("--debug",action="store_true")
-    p.add_argument("--live-input",action="store_true",help="Experimental, has crashed on hardware")
     args=p.parse_args()
     sdk=args.tools.resolve()/"ps5-payload-sdk"
     source=args.tools.resolve()/"sdk"
@@ -36,7 +35,7 @@ def main():
         raise ValueError("Expected PS5 payload SDK "+SDK_REV)
     switches=[]
     macros=[]
-    for flag,name,on in [("--debug","DEBUG",args.debug),("--live-input","LIVE_INPUT",args.live_input)]:
+    for flag,name,on in [("--debug","DEBUG",args.debug)]:
         if on:
             switches.append(flag)
             macros.append("-DVI_QSSR_"+name)
@@ -88,7 +87,7 @@ def main():
                    b"/data/leonida-ee/qssr/",b"/data/gtavi-qssr/",b"gtavi-qssr.elf",b"Untested QSSR module"):
         if marker in image:
             raise ValueError("Unexpected combined feature in image "+repr(marker))
-    if (b"QSSR: surface " in image)!=args.debug or (b"QSSR input busy" in image)!=args.live_input:
+    if (b"QSSR: surface " in image)!=args.debug:
         raise ValueError("Wrong variant")
     print(output,output.stat().st_size,"bytes")
 

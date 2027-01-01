@@ -302,7 +302,7 @@ int main(void) {
     assert(init_count==1 && allocations==1 && qs.report.enabled);
     assert(!qs_drop());
     const unsigned choices[]={1440,1112,1080,1008,960,900,846,720,480};
-    /* A display reset must leave the startup input alone in the default build. */
+    /* A display reset picks up the new input and keeps the context. */
     setup(0);
     qs_after_pool();
     int enabled=1;
@@ -315,9 +315,7 @@ int main(void) {
         assert(lines(qs_taa.w[36])==old && qs.report.input==old);
         assert(qs_resize(&enabled)==123);
         qs_scale(qs_taa.w);
-#ifdef VI_QSSR_LIVE_INPUT
         old=choices[i];
-#endif
         assert(lines(qs_taa.w[36])==old && qs.report.input==old);
         assert(qs.report.phase==QS_BOUND && qs.context==&context && allocations==1 && !releases);
         assert(lines(qs_taa.w[37])==1440);

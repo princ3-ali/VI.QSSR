@@ -12,3 +12,9 @@
 #define QS_MODULE_PATH QS_DATA_DIR "/" QS_MODULE
 #define QS_ALT_DIR "/data/QSSR"
 #define QS_ALT_MODULE_PATH QS_ALT_DIR "/" QS_MODULE
+
+/* The copy with the game's label. The same file name: a loaded module is looked up by it. */
+#ifndef QS_MATCH_DIR
+#define QS_MATCH_DIR QS_DATA_DIR "/matched"
+#endif
+#define QS_MATCH_PATH QS_MATCH_DIR "/" QS_MODULE

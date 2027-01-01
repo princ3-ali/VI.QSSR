@@ -25,7 +25,6 @@ def main():
         generated=OBJ/BUILD
         if not (generated/"qssr_code.h").exists():
             parser.error(f"Run build.py first (missing {generated/'qssr_code.h'})")
-        live="QS_BUILT_LIVE_INPUT 1" in (generated/"qssr_code.h").read_text()
 
         def check(name,*extra,arguments=()):
             out=OBJ/(f"{name}_{BUILD}"+(".exe" if os.name=="nt" else ""))
@@ -34,14 +33,13 @@ def main():
                 "-Wno-unused-function",*extra,ROOT/"tests"/(name+".c"),"-o",out)
             run(out,*arguments)
 
-        macros=["-DVI_QSSR_LIVE_INPUT"] if live else []
         ssl=ROOT/"third_party/bearssl"
-        check("test_module",*macros,"-I",ssl/"inc","-I",ssl/"src",ssl/"src/hash/sha2small.c",
+        check("test_module","-I",ssl/"inc","-I",ssl/"src",ssl/"src/hash/sha2small.c",
               ssl/"src/codec/dec32be.c",ssl/"src/codec/enc32be.c",
               arguments=[args.reference.resolve()] if args.reference else [])
-        check("test_host",*macros)
+        check("test_host")
         # The mock combines two separately compiled translation units.
-        check("test_renderer","-Wno-ignored-attributes",*macros)
+        check("test_renderer","-Wno-ignored-attributes")
         check("test_menu")
         check("test_block")
         run(sys.executable,"-B","tests/test_wait.py",BUILD)

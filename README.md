@@ -16,9 +16,9 @@ The QSSR module did not load on 7.40 either, so I backported it: the [converter]
 1. Convert your own `libScePsmlMfsr2b.prx` (decrypted or fake-signed) with the **[converter](https://princ3-ali.github.io/VI.QSSR/)**. Choose your firmware there. It runs in your browser and uploads nothing. If you already have a converted file that works, keep it.
 2. With the game closed, copy the result to `/data/VI-QSSR/libScePsmlMfsr2b.prx` on the PS5.
 3. Get latest FGNG elf from sword's Discord, and the `.elf` file from the [latest release](https://github.com/princ3-ali/VI.QSSR/releases/latest). Load both, then start the game. Keep FGNG's **Launch Render Size** at **As shipped**. On GTA VI 01.002.001 you need FGNG 1.0.1-lsfg4 or newer: test versions such as test7 and test8 do not start beside QSSR there.
-4. Under **Settings → Display → Upscaling**, turn on QSSR and choose your settings. Size changes need a game restart.
+4. Under **Settings → Display → Upscaling**, turn on QSSR and choose your settings. Only the output size needs a game restart.
 
-The log calls the converted file "untested". That is expected, because it differs from the original. VI.QSSR saves its settings and `payload.log` in `/data/VI-QSSR/`.
+VI.QSSR saves its settings and `payload.log` in `/data/VI-QSSR/`.
 
 ## Settings
 
@@ -37,7 +37,7 @@ The log calls the converted file "untested". That is expected, because it differ
 | Setting | Values | Applies |
 | --- | --- | --- |
 | QSSR | On, Off | live |
-| QSSR Input | 480p to 1440p, including 1008p | on restart |
+| QSSR Input | 480p to 1440p, including 1008p | live, the picture freezes for under a second |
 | QSSR Output | 1440p, 1800p, 2160p | on restart |
 | QSSR Sharpness | 0 to 100 | live |
 | QSSR Sharp Textures | On, Off | live |
@@ -46,7 +46,7 @@ Turning QSSR off returns the game to its normal 1440p picture.
 
 ## How to check that QSSR is working
 
-1. Turn on QSSR under **Settings → Display → Upscaling** and restart the game if you changed a size.
+1. Turn on QSSR under **Settings → Display → Upscaling** and restart the game if you changed the output size.
 2. Load into the game and play for about a minute.
 3. Open `/data/VI-QSSR/payload.log`. Copy it from the PS5 with FTP and open it in any text editor, or, if you already use [ps5upload](https://github.com/phantomptr/ps5upload), view the log file there.
 
@@ -56,7 +56,7 @@ Turning QSSR off returns the game to its normal 1440p picture.
 QSSR: active at 1706x960 to 2560x1440
 ```
 
-It means QSSR has replaced the game's own upscaler (TAA). The first size is what the game renders, and the second is what QSSR outputs. Yours should match the sizes you chose. The line is written once per game start.
+It means QSSR has replaced the game's own upscaler (TAA). The first size is what the game renders, and the second is what QSSR outputs. Yours should match the sizes you chose. The line is written once per game start. When you change the input size while playing, `QSSR: input active at ...` shows the new one.
 
 When you turn QSSR off or on in the menu, the log also shows the real sizes, for example `QSSR: switched off, 2560x1440 to 2560x1440`.
 
@@ -64,7 +64,8 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 
 | Line | Meaning |
 | --- | --- |
-| `Selected ... (untested) SHA-256 ...` | Your converted module was found. Compare the number with the [checksums](#checksums). "Untested" is expected. |
+| `Selected ... (converted for ...) SHA-256 ...` | Your converted module was found. Compare the number with the [checksums](#checksums). `not a file we know` only means that it is not one of those. |
+| `Module label: ...` and `Game label: ...` | The SDK version of the module and of your game. If the module's is newer, the PS5 refuses it. |
 | `FGNG is in this game. QSSR goes in after it` | FGNG and QSSR are in the game together |
 | `Display > Upscaling ready (behind FGNG)` | The QSSR settings were added to the menu |
 
@@ -72,7 +73,9 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 
 | Line | Meaning |
 | --- | --- |
-| `rc 80020063` | The console refused the module. Check that you copied the converted file, not the original, and that you chose your own firmware in the converter. |
+| `rc 80020063` | The PS5 refused the module, because it is marked as newer than your game. VI.QSSR then makes [a matching copy](#when-the-ps5-refuses-the-module). Let the game load fully, then restart it. |
+| `This libScePsmlMfsr2b.prx is ...` | The file is for a newer firmware than yours. Convert it again and choose your own firmware. |
+| `FGNG skipped this launch` | FGNG leaves one launch alone after a game that closed very early. Close the game and start it again. |
 | `QSSR unavailable. GTA VI kept TAA.` | QSSR did not start. The lines above it usually show why. |
 | `set FGNG's Launch Render Size to As shipped` | Change that setting in FGNG, then restart the game |
 | `FGNG is loaded but not in this game` | FGNG did not start in this game |
@@ -81,6 +84,17 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 **Check by eye:** switch QSSR off and on in the menu while standing still. The picture should change slightly.
 
 **Still not working?** [Open an issue](https://github.com/princ3-ali/VI.QSSR/issues) and share your full `payload.log`, along with your firmware version, game version and FGNG version, and I'll try to help. Copy the log before you load VI.QSSR again, because each load starts a new one. The previous one is kept as `payload.log.1`. Please don't share the module or any game files.
+
+### When the PS5 refuses the module
+
+A backported game is marked with an older SDK version, and not every backport uses the same one. The PS5 refuses a module that is marked as newer than the game (`rc 80020063`). VI.QSSR then makes a copy of your module with the game's own version in it, shows a message, and uses that copy from the next launch.
+
+- The copy is `/data/VI-QSSR/matched/libScePsmlMfsr2b.prx`. Your own file is not changed.
+- If you replace your file or the game, an old copy is ignored. To undo it, delete the `matched` folder.
+- It cannot add functions that your firmware lacks. You still need to choose your own firmware in the converter.
+- Tested on 7.40 with a module marked on purpose as too new.
+
+Thanks to EmiGITs for [finding the cause](https://github.com/Clippy95/VI.QSSR/issues/15) and for the idea to log both versions.
 
 ## Tested
 
@@ -202,7 +216,7 @@ One session lasted over 30 minutes with 16 display rebuilds and more than 19,000
 | Idea | Result |
 | --- | --- |
 | Lower the render scale live, without a reset | The game kept rendering 1920x1080. No effect. |
-| Change the input size with a graphics reset in busy places | Works, but the picture freezes 0.75 to 0.84 s. Not kept. |
+| Change the input size automatically in busy places | Works, but the picture freezes 0.75 to 0.84 s each time. Kept only as a menu setting. |
 | PSML option bit 4 (dilated motion vectors) | Refused. PS5_QSSRProbe saw the same, `0x8a8a0016` |
 | PSML small particle mask input | The game leaves it empty. Its stencil tags ground, sky, vehicles, people, plants and props; no particle tag was seen. Four other 8 bit images were not examined. [Log](logs/particle-mask-search.txt) |
 | PSML exposure input | The game's handle is empty on a base PS5, so QSSR's own exposure is used |

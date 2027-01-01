@@ -14,15 +14,14 @@ def joaat(s):
     return h * 32769 & 0xffffffff
 
 
-def generate(folder, *, live_input=False):
+def generate(folder):
     # Both resolution rows use native list values. The title never changes.
     labels = [
         ("vip_sec_upscaling", "Upscaling"),
         ("vip_qssr", "QSSR"),
         ("vip_qssr_desc", "Off: the game's own 1440p picture."),
         ("vip_qssr_input", "QSSR Input"),
-        ("vip_qssr_input_desc", "Experimental live resize." if live_input else
-         "Scene resolution before upscaling. Applies on restart."),
+        ("vip_qssr_input_desc", "Resolution before upscaling. Freezes briefly when changed."),
         ("vip_qssr_output", "QSSR Output"),
         ("vip_qssr_output_desc", "Resolution after upscaling. Applies on restart."),
         ("vip_qssr_sharpness", "QSSR Sharpness"),

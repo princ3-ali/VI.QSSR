@@ -30,7 +30,8 @@ static int qs_put(uint64_t a,const void *p,size_t n) {
     memcpy(memory+(a-g_base),p,n);
     return ++writes!=fail;
 }
-static void lg(const char *s,...) { (void)s; }
+static int settings_said;
+static void lg(const char *s,...) { settings_said+=!strncmp(s,"Settings:",9); }
 #define notify(...) ((void)0)
 #include "menu.h"
 static int mode,busy,sharp;
@@ -39,6 +40,9 @@ static int qs_mode(void) { return mode; }
 static int qs_set_sharpness(int v) { sharp=v; return 0; }
 static int soft=-1;
 static int qs_set_textures(int v) { if (busy) return -1; soft=v; return 0; }
+static int64_t now_ms(void) { return 9; }
+static int staged=-1;
+static int qs_stage_input(int i,int64_t t) { (void)t; if (busy) return -2; staged=i; return 0; }
 #include "controls.h"
 
 #include "menu_build.h"
@@ -322,7 +326,7 @@ static void check(enum menu_kind kind,const char *path) {
     for (unsigned i=0;i<QS_INPUT_COUNT;i++) for (unsigned j=0;j<QS_OUTPUT_COUNT;j++) {
         d->values[1]=INPUT_FIRST+i; d->values[2]=OUTPUT_FIRST+j;
         controls_tick(8);
-        assert(settings.input==qs_lines[i] && settings.output==output_lines[j]);
+        assert(staged==(int)i && settings.input==qs_lines[i] && settings.output==output_lines[j]);
         struct display reopened;
         make_display(&reopened,MOCK_ID);
         assert(!memcmp(d->values,reopened.values,sizeof d->values));
@@ -339,6 +343,21 @@ static void check(enum menu_kind kind,const char *path) {
     busy=1; d->values[0]=1; d->values[1]=OUTPUT_FIRST; d->values[2]=1800; d->values[3]=223;
     controls_tick(12);
     assert(!d->values[0] && d->values[1]==INPUT_FIRST+4 && d->values[2]==OUTPUT_FIRST+2 && d->values[3]==53);
+    /* Not while a change is running, and back to the old size when one fails. */
+    d->values[1]=INPUT_FIRST; controls_tick(13);
+    assert(d->values[1]==INPUT_FIRST+4 && settings.input==960 && staged==4);
+    busy=0; d->values[1]=INPUT_FIRST; controls_tick(14);
+    assert(!staged && settings.input==1440);
+    qs_restore_choice(4);
+    assert(d->values[1]==INPUT_FIRST+4 && settings.input==960 && save_at==9);
+    controls_tick(8);
+    assert(staged==0 && d->values[1]==INPUT_FIRST+4);
+    /* Scrolling through the sizes is one line in the log. */
+    settings_said=0;
+    for (int i=0;i<4;i++) { d->values[1]=INPUT_FIRST+i; controls_tick(1000+500*i); }
+    d->values[1]=INPUT_FIRST+4; controls_tick(3000);
+    controls_tick(4999); assert(!settings_said);
+    controls_tick(5000); controls_tick(9000); assert(settings_said==1);
     flush_settings();
     FILE *f=fopen(QS_SETTINGS_PATH,"r");
     assert(f);

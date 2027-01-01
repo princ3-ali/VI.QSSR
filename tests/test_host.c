@@ -12,6 +12,9 @@ typedef int pid_t;
 #include "qssr/qssr.h"
 #include "qssr/exports.h"
 #include "settings.h"
+#include "qssr/files.h"
+static uint32_t firmware;
+static uint32_t kernel_get_fw_version(void) { return firmware; }
 static int g_late,g_own_gone,g_pid,stopped,writes,fail,model,live,bad_symbol,pro;
 static int checked,preloaded,qs_available,reads,lookups,stops,notice_count;
 static enum qs_module_result file_result,alt_result;
@@ -24,11 +27,28 @@ static enum qs_module_result qs_verify_module(const char *path,size_t n,const ui
     assert(primary || !strcmp(path,"/data/QSSR/libScePsmlMfsr2b.prx"));
     enum qs_module_result result=primary ? file_result : alt_result;
     out->offsets=qs_reference;
+    out->sdk[0]=0x9040001; out->sdk[1]=0x4000031; out->sdk_at=0xb1f88;
     memset(out->sha256,primary ? 0xab : 0x04,sizeof out->sha256);
     if (result==QS_FILE_UNTESTED) out->offsets.rva[QS_IDX_dispatch]+=primary ? 0x220 : 0x440;
     return result;
 }
 static uint64_t g_base;
+static int copy_there,copies,copy_fails;
+static uint32_t copy_sdk[2];
+static char copied_from[64];
+static int qs_same_but_label(const char *own,const char *copy,uint64_t at,uint32_t label[2]) {
+    assert(!strcmp(copy,"/data/VI-QSSR/matched/libScePsmlMfsr2b.prx") && strcmp(own,copy) && at==0xb1f88);
+    memcpy(label,copy_sdk,8);
+    return copy_there;
+}
+static int qs_make_matched(const char *own,uint64_t at,const uint32_t label[2]) {
+    assert(at==0xb1f88);
+    ++copies;
+    if (copy_fails) return 0;
+    snprintf(copied_from,sizeof copied_from,"%s",own);
+    memcpy(copy_sdk,label,8);
+    return copy_there=1;
+}
 #ifdef FG_PAD
 static unsigned char pad[FG_PAD_END-FG_PAD];
 #define packets (pad+(QS_PM4-FG_PAD))
@@ -48,6 +68,8 @@ static int fgng,fg_holds;
 static unsigned char block[QS_BLOCK_BYTES], far_words[sizeof(struct qs_far)];
 static int block_there,take_fails,takes,proofs;
 static uint64_t fg_magic,fg_slot;
+static uint32_t param_at,params[6];
+static int relro_gap;
 static void (*fg_step)(void);
 static unsigned char *route_at(uint64_t addr,size_t n);
 static int qs_read(uint64_t addr,void *data,size_t n) {
@@ -65,6 +87,12 @@ static int qs_read(uint64_t addr,void *data,size_t n) {
 #ifdef FG_LAUNCH
     if (addr==FG_LAUNCH) memcpy(data,&fg_magic,n);
     if (addr==FG_SLOT) memcpy(data,&fg_slot,n);
+    if (n==4096) {                        /* the search for the game's label */
+        assert(!(addr&4095) && addr>=(FG_SLOT&~4095u) && addr+n<=(FG_SLOT&~4095u)+0x10000);
+        if (relro_gap && addr==(FG_SLOT&~4095u)+4096) return -1;
+        if (param_at>=addr && param_at<addr+n) memcpy((uint8_t *)data+(param_at-addr),params,sizeof params);
+        return 0;
+    }
     if (addr==FG_PAD) memcpy(data,pad,n);
 #endif
     if (addr>=QS_FAR && addr+n<=QS_FAR+sizeof far_words) memcpy(data,far_words+(addr-QS_FAR),n);
@@ -144,10 +172,8 @@ static intptr_t kernel_dynlib_resolve(int p,int h,const char *name) {
         return 0x100d0+16*i+(i==7 ? moved+bad_symbol : 0);
     return 0;
 }
-#ifdef VI_QSSR_LIVE_INPUT
 static int restored=-1;
 static void qs_restore_choice(int index) { restored=index; }
-#endif
 #include "qssr/host.h"
 #define NR (sizeof qs_routes/sizeof *qs_routes)
 _Static_assert(NR==17 && QS_POOL_COUNT==10 && QS_POOL_MIB==6160 && QS_POOL_4K_MIB==6072,"review renderer changes");
@@ -472,6 +498,10 @@ static void test_fgng(void) {
     assert(qs_installed && clock_ms>=FG_WAIT_MS && budget_of(0)==6160ull<<20);
     reset(); fgng=1; fg_step=fg_too_late; qs_start();          /* the game went on meanwhile */
     assert(!qs_installed && !writes && clock_ms<200);
+    notice_count=0; qs_say_skipped();
+    assert(notice_count==1 && strstr(notice,"FGNG skipped this launch"));
+    reset(); qs_say_skipped();
+    assert(notice_count==1 && strstr(notice,"Start before GTA VI"));
     reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget(5212ull<<20); bytes[QS_POOL_START+3][0]^=1; qs_start();
     assert(!qs_installed && !writes);                          /* one place differs */
     reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget(5000ull<<20); qs_start();
@@ -581,7 +611,7 @@ int main(void) {
         if (tested || primary==QS_FILE_UNTESTED || alt==QS_FILE_UNTESTED) {
             const char *want=primary==(tested ? QS_FILE_OK : QS_FILE_UNTESTED) ? QS_MODULE_PATH : QS_ALT_MODULE_PATH;
             char expected[256];
-            snprintf(expected,sizeof expected,"Selected %s (%s) SHA-256 %s",want,tested ? "tested" : "untested",
+            snprintf(expected,sizeof expected,"Selected %s (not a file we know) SHA-256 %s",want,
                      !strcmp(want,QS_MODULE_PATH) ? "abababababababababababababababababababababababababababababababab"
                                                   : "0404040404040404040404040404040404040404040404040404040404040404");
             assert(selections==1 && !strcmp(selection,expected));
@@ -620,6 +650,133 @@ int main(void) {
         qs_start();
         assert(checked==4 && qs_available && qs_installed && writes==NR && notice_count==1);
     }
+    /* A converted file is named, and only one that cannot load here gets a message. */
+    static const struct { uint32_t fw; int bad; } files[][4]={
+        {{0x4030000,0},{0x7400000,0},{0x13600000,0},{0,0}},
+        {{0x4030000,1},{0x6990000,1},{0x7000000,0},{0x7400000,0}},
+        {{0x4030000,1},{0x7400000,0},{0x11600000,0},{0,0}},
+        {{0x4030000,1},{0x11600000,1},{0x12000000,0},{0x14400000,0}},
+        {{0x7400000,1},{0x11600000,1},{0x12000000,0},{0,0}},
+    };
+    _Static_assert(sizeof files/sizeof *files==sizeof qs_files/sizeof *qs_files,"one row per file");
+    for (size_t i=0;i<sizeof qs_files/sizeof *qs_files;i++) for (int j=0;j<4;j++) {
+        uint8_t digest[32];
+        char back[65];
+        for (int k=0;k<32;k++) { unsigned v; assert(sscanf(qs_files[i].sha256+2*k,"%2x",&v)==1); digest[k]=v; }
+        qs_hex(digest,back);
+        assert(!strcmp(back,qs_files[i].sha256));
+        notice_count=0;
+        firmware=files[i][j].fw;
+        qs_log_module(QS_MODULE_PATH,digest);
+        assert(strstr(selection,qs_files[i].name) && strstr(selection,qs_files[i].sha256));
+        assert(notice_count==files[i][j].bad);
+        if (!j && i==1) assert(!strcmp(notice,"This libScePsmlMfsr2b.prx is converted for 7.00 to 11.60. It cannot load on firmware 4.03. Convert it for your firmware."));
+    }
+    firmware=0;
+    static const struct { const char *text,*version; } status[]={
+        {"version=1.0.2-lsfg4-test1\nbuild=release\n","1.0.2-lsfg4-test1"},{"build=release\r\nversion=1.0.1-lsfg4\r\n","1.0.1-lsfg4"},
+        {"",NULL},{"version=\n",NULL},{"state=running\nmyversion=2\n",NULL}};
+    for (size_t i=0;i<sizeof status/sizeof *status;i++) {
+        char version[48];
+        FILE *f=tmpfile();
+        assert(f && fputs(status[i].text,f)>=0);
+        rewind(f);
+        assert(qs_fgng_version(f,version)==(status[i].version!=NULL));
+        if (status[i].version) assert(!strcmp(version,status[i].version));
+        fclose(f);
+    }
+    /* Both labels. The address is the one known for 01.002.001. */
+    reset(); qs_begin_launch("PPSA38500");
+    assert(strstr(lines_said,"Module label: SDK 4.00 (09040001/04000031)"));
+    const uint32_t stock[6]={0x60,0,0x4942524f,5,0x10590001,0x07000038};
+    static const uint32_t spots[]={0xa3ed980,(FG_SLOT&~4095u)+0xffe8,FG_SLOT&~4095u,(FG_SLOT&~4095u)+0x10000};
+    for (int i=0;i<4;i++) {
+        uint32_t sdk[2]={0};
+        memcpy(params,stock,sizeof params);
+        param_at=i ? spots[i] : FG_SLOT<0xa3ed980 && 0xa3ed980-FG_SLOT<0xf000 ? spots[0] : FG_SLOT+0x2f58;
+        relro_gap=!i;
+        assert(qs_game_label(sdk)==(i!=3));
+        if (i==3) continue;
+        assert(sdk[0]==0x10590001 && sdk[1]==0x07000038);
+        params[0]=0x10; assert(!qs_game_label(sdk)); params[0]=0x60;
+        params[1]=1; assert(!qs_game_label(sdk)); params[1]=0;
+        params[5]=0; assert(!qs_game_label(sdk)); params[5]=0x07000038;
+        params[2]^=1; assert(!qs_game_label(sdk));
+    }
+    relro_gap=0; param_at=FG_SLOT+0x2f58; memcpy(params,stock,sizeof params);
+    struct qs_report refused_report={.phase=QS_UNAVAILABLE,.error=(int)0x80020063};
+    memcpy(state,&refused_report,sizeof refused_report);
+    lines_said[0]=0; notice_count=0; qs_check_labels();
+    static const char refusal[]="Game label: SDK 7.00 (10590001/07000038)\nQSSR: the PS5 refused the module's label. "
+        "Module: SDK 4.00 (09040001/04000031). Game: SDK 7.00 (10590001/07000038)\nMade /data/VI-QSSR/matched/";
+    assert(!strncmp(lines_said,refusal,sizeof refusal-1));
+    /* Shown twice, 20 seconds apart, then no more. */
+    notice[0]=0;
+    for (int64_t t=clock_ms;t<clock_ms+20000;t+=50) qs_note(t);
+    assert(notice_count==1);
+    for (int64_t t=clock_ms+20000;t<clock_ms+90000;t+=50) qs_note(t);
+    assert(notice_count==2 && !strcmp(notice,"QSSR file matched to your game. Let GTA VI load fully, then restart it."));
+    /* The next launch takes the copy. The user's own file stays the one it is made from. */
+    assert(copies==1 && notice_count==2 && !strcmp(notice,"QSSR file matched to your game. Let GTA VI load fully, then restart it.") && !strcmp(copied_from,QS_MODULE_PATH));
+    reset(); qs_start();
+    struct qs_state taken; memcpy(&taken,state,sizeof taken);
+    assert(qs_installed && qs_uses_copy && !strcmp(taken.module,QS_MATCH_PATH) && !strcmp(qs_own_path,QS_MODULE_PATH));
+    /* Refused again with the right label: say so and stop there. */
+    memcpy(state,&refused_report,sizeof refused_report);
+    qs_check_labels();
+    assert(copies==1 && notice_count==1 && strstr(notice,"refused the matched"));
+    /* Loaded: nothing to do. */
+    refused_report.error=0; memcpy(state,&refused_report,sizeof refused_report);
+    qs_check_labels(); assert(copies==1 && notice_count==1);
+    /* The game now has another label: the own file, and a new copy if that is refused. */
+    params[5]=0x02000009; params[4]=0x08050001;
+    reset(); qs_start(); memcpy(&taken,state,sizeof taken);
+    assert(!qs_uses_copy && !strcmp(taken.module,QS_MODULE_PATH) && SAID("Not using "));
+    refused_report.error=(int)0x80020063; memcpy(state,&refused_report,sizeof refused_report);
+    qs_check_labels(); assert(copies==2 && copy_sdk[1]==0x02000009);
+    /* Its label is not readable at the start: the copy, and a new one if it was the wrong one. */
+    param_at=0; copy_sdk[1]=0x01000050;
+    reset(); qs_start(); assert(qs_uses_copy && qs_installed);
+    memcpy(state,&refused_report,sizeof refused_report);
+    qs_check_labels(); assert(copies==2 && !notice_count && SAID("No matched copy made: a label"));
+    param_at=FG_SLOT+0x2f58; qs_check_labels(); assert(copies==3 && copy_sdk[1]==0x02000009);
+    /* Same label, a file for a newer firmware, a full disk, and a file without a label. */
+    params[5]=0x04000031; params[4]=0x09040001; copy_there=0;
+    reset(); qs_start(); memcpy(state,&refused_report,sizeof refused_report);
+    qs_check_labels(); assert(copies==3 && !notice_count && SAID("the same already"));
+    params[5]=0x02000009; qs_wrong_firmware=1;
+    qs_check_labels(); assert(copies==3 && !notice_count && SAID("newer firmware"));
+    qs_wrong_firmware=0; copy_fails=1;
+    qs_check_labels(); assert(copies==4 && notice_count==1 && strstr(notice,"Could not write"));
+    copy_fails=0; qs_sdk_at=0;
+    qs_check_labels(); assert(copies==4 && notice_count==1);
+    /* The file in the other folder is copied to the same place. */
+    reset(); file_result=QS_FILE_MISSING; alt_result=QS_FILE_UNTESTED; qs_begin_launch("PPSA38500"); qs_start();
+    memcpy(state,&refused_report,sizeof refused_report);
+    qs_check_labels(); assert(copies==5 && !strcmp(copied_from,QS_ALT_MODULE_PATH));
+    copy_there=0; reset();
+    /* The notes: one a minute after the start, then every five minutes. */
+    struct qs_report run={.active=1,.view_w=1920,.view_h=1080,.width=2560,.height=1440,.frames=1234,.bytes=76u<<20};
+    memcpy(state,&run,sizeof run);
+    qs_launched=0; lines_said[0]=0; qs_next_look=qs_next_note=60000;
+    int said=0;
+    for (int64_t t=0;t<=960000;t+=50) { qs_note(t); if (lines_said[0]) { ++said; if (said==1) assert(!strcmp(lines_said,
+        "Running 1 min 0 s. QSSR on, 1920x1080 to 2560x1440, 1234 frames drawn, 0 kept TAA, 0 display rebuilds, 76 MiB, rc 0\n")); lines_said[0]=0; } }
+    assert(said==4);
+    qs_budget=5212ull<<20; settings.output=1440; qs_log_memory();
+    assert(SAID("Graphics memory budget: 6236 MiB, 5212 after other mods, 5136 after QSSR"));
+    reset(); pro=1; qs_start(); assert(SAID("Reason: this is a PS5 Pro"));
+    FILE *fg=tmpfile(); char text[512];
+    assert(fg && fputs("version=1\nstate=running\ncode=0\nwhy=\ngame_fps=30.0 shown_fps=60.0\nmode_live=30 to 60 (what runs)\nother=1\n",fg)>=0);
+    rewind(fg); assert(qs_fgng_state(fg,text,sizeof text) && !strcmp(text,"state=running | code=0 | game_fps=30.0 shown_fps=60.0 | mode_live=30 to 60"));
+    rewind(fg); char few[20]; qs_fgng_state(fg,few,sizeof few); assert(strlen(few)<sizeof few);
+    fclose(fg);
+    memcpy(params,stock,sizeof params);
+    refused_report.error=0; memcpy(state,&refused_report,sizeof refused_report);
+    param_at=0; lines_said[0]=0; qs_check_labels();
+    assert(!strcmp(lines_said,"Game label: unknown\n"));
+    char none[48];
+    assert(!qs_fgng_version(NULL,none));
     puts("Both PRX paths, SHA-256 logging, tested priority, moved exports, settings and failure messages passed");
     reset(); file_result=QS_FILE_UNTESTED; preloaded=1;
     qs_begin_launch("PPSA01547"); qs_start();
@@ -678,9 +835,6 @@ int main(void) {
     provider=QS_TAA; refused=1;
     assert(qs_request(0,100)==-1 && !refresh[0] && state[offsetof(struct qs_report,requested)]==1);
     refused=0;
-#ifndef VI_QSSR_LIVE_INPUT
-    settings.input=960;
-#endif
     for (int j=0;j<6;j++) {
         int target=j%2;
         assert(qs_request(target,5000*j+700)==0 && refresh[0]==1);
@@ -696,7 +850,6 @@ int main(void) {
         qs_tick(5000*j+3000);
         assert(!qs_sizes_at && strstr(lines_said,target ? "QSSR: switched on" : "QSSR: switched off"));
     }
-#ifdef VI_QSSR_LIVE_INPUT
     /* Scroll twice, then rebuild once. No acknowledgement until a
        new frame is recorded at the requested dimensions. */
     memcpy(&r,state,sizeof r);
@@ -715,12 +868,6 @@ int main(void) {
     memcpy(state,&r,sizeof r);
     qs_size_tick(&r,29700);
     assert(!qs_input_due && !qs_input_sent && !refresh[0]);
-#else
-    /* A newly saved preset must survive Off/On without updating this session. */
-    qs_tick(30000);
-    memcpy(&s,state,sizeof s);
-    assert(!refresh[0] && s.input_request==qs_size(input_index(1080)) && qs_input_choice==input_index(1080));
-#endif
     assert(qs_set_sharpness(101)<0 && qs_set_sharpness(-1)<0);
     for (int i=0;i<=100;i++) {
         assert(!qs_set_sharpness(i));
@@ -728,16 +875,13 @@ int main(void) {
         assert(r.sharpness==qs_float_bits(i/100.0f) && !refresh[0]);
     }
     assert(!qs_set_sharpness(0));
-#ifdef VI_QSSR_LIVE_INPUT
     assert(!qs_stage_input(4,30000));
     refused=1; qs_size_tick(&r,31500); refused=0;
     assert(!qs_input_due && !qs_input_sent && restored==1 && qs_input_choice==1);
-#endif
     assert(qs_request(0,32000)==0);
     refresh[0]=0;
     qs_tick(45000);
     assert(!qs_change_until && qs_mode()==1 && state[offsetof(struct qs_report,requested)]==1);
-#ifdef VI_QSSR_LIVE_INPUT
     assert(!qs_stage_input(7,46000));
     qs_size_tick(&r,48000);
     assert(qs_input_sent && refresh[0]); refresh[0]=0;
@@ -757,12 +901,6 @@ int main(void) {
     r.enabled=0;
     memcpy(state,&r,sizeof r);
     assert(!qs_stage_input(0,81000) && !refresh[0] && qs_input_choice==0);
-#else
-    reset();
-    qs_start();
-    memcpy(&s,state,sizeof s);
-    assert(qs_installed && s.input_lines==960 && !refresh[0]);
-#endif
     qs_installed=0;
     assert(qs_request(1,82000)==0 && !refresh[0] && qs_mode()==-1);
     puts("QSSR guards, live switches with the TAA provider, busy/timeout and every graphics rollback passed");

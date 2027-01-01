@@ -21,6 +21,8 @@ struct qs_offsets { uint32_t rva[QS_EXPORT_COUNT]; };
 struct qs_module_info {
     struct qs_offsets offsets;
     uint8_t sha256[32];
+    uint32_t sdk[2];
+    uint64_t sdk_at;        /* where the label is in the file, 0 = not found */
 };
 #define QS_OFFSET(field,nid,offset) offset,
 static const struct qs_offsets qs_reference={{QS_PSML_EXPORTS(QS_OFFSET)}};

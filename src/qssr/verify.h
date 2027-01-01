@@ -43,6 +43,10 @@ static enum qs_module_result qs_verify_module(const char *path,size_t size,
             result=qs_prx_offsets(f,length,&out->offsets) ? QS_FILE_UNTESTED : QS_FILE_INVALID;
         }
     }
+    if ((result==QS_FILE_OK || result==QS_FILE_UNTESTED) && !ferror(f)) {
+        out->sdk_at=qs_prx_label(f,out->sdk);
+        clearerr(f);
+    }
     if (ferror(f)) result=QS_FILE_UNREADABLE;
     fclose(f);
     return result;

@@ -1,5 +1,6 @@
 /* Version-specific VI.QSSR core. Compiled once per supported game build
  * with -Isrc/game/<version> -Isrc/obj/<version>. */
+#include <dirent.h>
 #include <errno.h>
 #include <signal.h>
 #include <stddef.h>
@@ -49,6 +50,8 @@ static int qs_put(uint64_t addr,const void *bytes,size_t n) {
     return !own_gone(g_pid) && !phys_rw(addr,(void *)bytes,n,1) && qs_matches(addr,bytes,n);
 }
 #include "qssr/verify.h"
+#include "qssr/files.h"
+#include "qssr/matched.h"
 #include "qssr/host.h"
 #include "menu.h"
 #include "controls.h"
@@ -62,6 +65,24 @@ static int compatible(int peer) {
     int conflict=le_conflict(f);
     fclose(f);
     return !conflict;
+}
+
+/* A backport brings its own system libraries in this folder. Which ones it has matters for QSSR. */
+static void log_fakelib(void) {
+    char path[96],names[400]="";
+    size_t used=0;
+    int count=0;
+    snprintf(path,sizeof path,"/mnt/sandbox/%s_000/app0/fakelib",g_gta_title);
+    DIR *d=opendir(path);
+    if (!d) { lg("Backport folder fakelib: not found"); return; }
+    for (struct dirent *e;(e=readdir(d));) {
+        if (e->d_name[0]=='.') continue;
+        ++count;
+        int n=snprintf(names+used,sizeof names-used," %s",e->d_name);
+        if (n>0 && (size_t)n<sizeof names-used) used+=(size_t)n; else names[used]=0;
+    }
+    closedir(d);
+    lg("Backport folder fakelib: %d files:%s",count,names);
 }
 
 static void run_core(pid_t pid, uint64_t base, uint64_t cr3) {
@@ -78,6 +99,7 @@ static void run_core(pid_t pid, uint64_t base, uint64_t cr3) {
     settings=read_settings(f);
     if (f) fclose(f);
     if (new_file && !save_settings()) lg("Cannot create settings.txt");
+    log_settings();
     g_cr3=proc_cr3(pid);
     if (!g_cr3 || g_cr3!=cr3) return;
     g_pid=pid;
@@ -95,15 +117,21 @@ static void run_core(pid_t pid, uint64_t base, uint64_t cr3) {
     qs_with_leonida=peer!=0;
     qs_start();
     if (!qs_available) return;
-    if (!qs_installed) { notify("QSSR skipped. Start before GTA VI with stock resolution."); return; }
+    if (!qs_installed) { qs_say_skipped(); return; }
 
-    int menu=0,tries=0;
+    int menu=0,tries=0,logged=0;
     uint16_t last=0;
     int64_t next=0,deadline=now_ms()+120000;
     while (!own_gone(pid)) {
         int64_t now=now_ms();
         qs_tick(now);
         if (g_own_gone) break;
+        if (!logged && !qs_waiting) {
+            logged=1;
+            log_fakelib();
+            qs_settled(now);
+        }
+        if (logged) qs_note(now);
         if (!menu && !qs_waiting && now>=next) {
             next=now+1000;
             uint16_t n=0;
@@ -127,6 +155,7 @@ static void run_core(pid_t pid, uint64_t base, uint64_t cr3) {
         usleep(qs_waiting ? 2000 : 50000);
     }
     if (menu==1) flush_settings();
+    qs_say_report("The game closed or crashed after",now_ms());
 }
 
 static int ready(void) { return GAME_READY; }

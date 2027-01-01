@@ -20,6 +20,14 @@ static enum { FAR_NO, FAR_WAITING, FAR_IN_BLOCK, FAR_PROVEN } qs_far_state;
 #endif
 static const char *qs_module_path;
 static struct qs_offsets qs_selected_offsets;
+static uint32_t qs_module_sdk[2],qs_copy_sdk[2];
+static uint64_t qs_sdk_at;
+static const char *qs_own_path;
+static int qs_wrong_firmware,qs_copy_there,qs_uses_copy;
+static int64_t qs_launched;
+static int64_t qs_say_again;   /* when to show the message about the matched file once more */
+static int qs_fgng_absent;     /* FGNG is loaded, but left this launch alone */
+static struct qs_report qs_last_report;
 static int qs_last_phase;
 static int64_t qs_next_check;
 static int qs_announced;
@@ -27,13 +35,11 @@ static int64_t qs_change_until;
 static int qs_change_target;
 static const uint16_t qs_lines[]={QS_INPUT_LINES};
 static int qs_input_choice,qs_sharpness;
-#ifdef VI_QSSR_LIVE_INPUT
 static int qs_input_sent;
 static int64_t qs_input_due,qs_input_until;
 static uint64_t qs_prior_input;
 static uint32_t qs_input_frames;
 static void qs_restore_choice(int index);
-#endif
 static uint32_t qs_float_bits(float v) {
     uint32_t bits;
     memcpy(&bits,&v,sizeof v);
@@ -47,24 +53,23 @@ static uint64_t qs_size(int index) {
     uint32_t h=qs_lines[index];
     return ((uint64_t)qs_float_bits(h/2160.0f)<<32) | h;
 }
-#ifdef VI_QSSR_LIVE_INPUT
 static int qs_write_input(uint64_t size,uint64_t old) {
     uint64_t at=g_base+QS_STATE+offsetof(struct qs_state,input_request);
     if (qs_put(at,&size,sizeof size)) return 1;
     if (!g_own_gone) qs_put(at,&old,sizeof old);
     return 0;
 }
-#endif
 
-static void qs_log_module(const char *path,const uint8_t digest[32],int tested) {
-    static const char hex[]="0123456789abcdef";
+static void qs_log_module(const char *path,const uint8_t digest[32]) {
     char hash[65];
-    for (unsigned i=0;i<32;i++) {
-        hash[2*i]=hex[digest[i]>>4];
-        hash[2*i+1]=hex[digest[i]&15];
-    }
-    hash[64]=0;
-    lg("Selected %s (%s) SHA-256 %s",path,tested ? "tested" : "untested",hash);
+    qs_hex(digest,hash);
+    const struct qs_file *known=qs_known_file(hash);
+    lg("Selected %s (%s) SHA-256 %s",path,known ? known->name : "not a file we know",hash);
+    const uint32_t fw=kernel_get_fw_version();
+    qs_wrong_firmware=known && fw && fw<known->from;
+    if (qs_wrong_firmware)
+        notify("This " QS_MODULE " is %s. It cannot load on firmware %x.%02x. Convert it for your firmware.",
+               known->name,fw>>24,fw>>16&255);
 }
 
 /* Check the separate file once per game launch, including when a module of
@@ -79,6 +84,10 @@ static void qs_begin_launch(const char *title) {
     qs_next_check=0;
     qs_available=0;
     qs_module_path=NULL;
+    qs_copy_there=qs_uses_copy=qs_fgng_absent=0;
+    qs_say_again=0;
+    qs_launched=now_ms();
+    memset(&qs_last_report,0,sizeof qs_last_report);
     qs_selected_offsets=(struct qs_offsets){0};
     if (!game_title_known(title)) return;
     const char *selected=QS_MODULE_PATH;
@@ -101,7 +110,13 @@ static void qs_begin_launch(const char *title) {
         qs_module_path=selected;
         qs_selected_offsets=file.offsets;
         qs_available=1;
-        qs_log_module(selected,file.sha256,result==QS_FILE_OK);
+        qs_log_module(selected,file.sha256);
+        char label[48];
+        memcpy(qs_module_sdk,file.sdk,sizeof qs_module_sdk);
+        lg("Module label: %s",qs_sdk_text(qs_module_sdk,label));
+        qs_own_path=selected;
+        qs_sdk_at=file.sdk_at;
+        qs_copy_there=qs_same_but_label(selected,QS_MATCH_PATH,qs_sdk_at,qs_copy_sdk);
         break;
     case QS_FILE_MISSING:
         notify("Missing " QS_MODULE ". Place it in " QS_DATA_DIR "/ or " QS_ALT_DIR "/.");
@@ -452,8 +467,130 @@ static void qs_after_fgng(void) {
         }
         if (!qs_early()) break;
     }
+    qs_fgng_absent=1;
     lg("FGNG is loaded but not in this game");
 #endif
+}
+
+#define FG_STATUS "/data/ps5-fg-ng/status.txt"
+/* For payload.log, once the module is settled, so that it cannot hold up the start. */
+static void qs_log_fgng(void) {
+    if (!fgng_running()) {
+        lg("FGNG is not loaded");
+        return;
+    }
+    char version[48];
+    FILE *f=fopen(FG_STATUS,"r");
+    lg("FGNG version %s",qs_fgng_version(f,version) ? version : "unknown");
+    if (f) fclose(f);
+}
+
+/* The game's own SDK version is in its process parameters: a size, "ORBI", a count, then the same
+   pair as in a module. They are at the end of the read-only data that starts with the imports, where
+   FGNG's slot is. 01.002.001 has them at a3ed980. Only that area is read, never code. */
+static int qs_game_label(uint32_t out[2]) {
+    static uint32_t page[1024];
+    for (uint32_t at=FG_SLOT&~4095u;at<(FG_SLOT&~4095u)+0x10000;at+=sizeof page) {
+        if (qs_read(g_base+at,page,sizeof page)) continue;
+        for (unsigned i=0;i+6<=sizeof page/sizeof *page;i+=2) {
+            if (page[i+2]!=0x4942524f || page[i+1] || page[i]<0x20 || page[i]>0x200 || !page[i+5]) continue;
+            out[0]=page[i+4];
+            out[1]=page[i+5];
+            return 1;
+        }
+    }
+    return 0;
+}
+static int qs_same_label(const uint32_t a[2],const uint32_t b[2]) { return a[0]==b[0] && a[1]==b[1]; }
+/* Before the start: take the copy made for this game, if there is one. When the game's label
+   cannot be read yet, the copy is still the better guess, because the own file was refused. */
+static void qs_choose_copy(void) {
+    uint32_t sdk[2]={0};
+    char copy[48],game[48];
+    if (!qs_copy_there) return;
+    if (qs_game_label(sdk) && !qs_same_label(sdk,qs_copy_sdk)) {
+        lg("Not using " QS_MATCH_PATH ": its label is %s, the game's is %s",qs_sdk_text(qs_copy_sdk,copy),qs_sdk_text(sdk,game));
+        return;
+    }
+    qs_uses_copy=1;
+    qs_module_path=QS_MATCH_PATH;
+    lg("Using " QS_MATCH_PATH " (your file with the label %s)",qs_sdk_text(qs_copy_sdk,copy));
+}
+#define QS_MATCHED_WORDS "QSSR file matched to your game. Let GTA VI load fully, then restart it."
+/* Once the module is settled. If only the label kept it out, make the copy for the next launch. */
+static void qs_check_labels(void) {
+    uint32_t sdk[2]={0};
+    char game[48],module[48];
+    struct qs_report r;
+    const uint32_t *used=qs_uses_copy ? qs_copy_sdk : qs_module_sdk;
+    const int found=qs_game_label(sdk);
+    lg("Game label: %s",qs_sdk_text(sdk,game));
+    if (qs_read(g_base+QS_STATE,&r,sizeof r) || (uint32_t)r.error!=0x80020063) return;
+    lg("QSSR: the PS5 refused the module's label. Module: %s. Game: %s",qs_sdk_text(used,module),game);
+    if (!found || !qs_sdk_at) lg("No matched copy made: a label could not be read");
+    else if (qs_same_label(used,sdk)) {
+        lg("No matched copy made: the labels are the same already");
+        if (qs_uses_copy) notify("The PS5 refused the matched QSSR file too. See payload.log.");
+    } else if (qs_wrong_firmware) lg("No matched copy made: this file is for a newer firmware");
+    else if (qs_make_matched(qs_own_path,qs_sdk_at,sdk)) {
+        lg("Made " QS_MATCH_PATH " from %s with the label %s",qs_own_path,game);
+        notify(QS_MATCHED_WORDS);
+        qs_say_again=now_ms()+20000;
+    } else notify("Could not write " QS_MATCH_PATH ".");
+}
+/* Now and then, so that a log which ends suddenly still says how it was going. */
+#define QS_NOTE_MS 300000
+static int64_t qs_next_note,qs_next_look;
+static void qs_say_report(const char *what,int64_t now) {
+    const struct qs_report *r=&qs_last_report;
+    lg("%s %lld min %lld s. QSSR %s, %ux%u to %ux%u, %u frames drawn, %u kept TAA, %u display rebuilds, %u MiB, rc %x",what,
+       (long long)((now-qs_launched)/60000),(long long)((now-qs_launched)/1000%60),r->active ? "on" : "off",r->view_w,r->view_h,r->width,r->height,
+       r->frames,r->skipped,r->rebuilds,(unsigned)((r->bytes+0xfffff)>>20),(unsigned)r->error);
+}
+static void qs_log_fgng_state(void) {
+    char text[512];
+    FILE *f=fgng_running() ? fopen(FG_STATUS,"r") : NULL;
+    if (f && qs_fgng_state(f,text,sizeof text)) lg("FGNG: %s",text);
+    if (f) fclose(f);
+}
+/* FGNG skips one launch after a game that ended before it had shown 300 frames. */
+static void qs_say_skipped(void) {
+    if (!qs_fgng_absent) {
+        notify("QSSR skipped. Start before GTA VI with stock resolution.");
+        return;
+    }
+    notify("FGNG skipped this launch, so QSSR is off too. Close GTA VI and start it again.");
+    usleep(2000000);                     /* FGNG writes its reason meanwhile */
+    qs_log_fgng_state();
+}
+static void qs_note(int64_t now) {
+    if (qs_say_again && now>=qs_say_again) {
+        qs_say_again=0;
+        notify(QS_MATCHED_WORDS);
+    }
+    if (now<qs_next_look) return;
+    qs_next_look=now+5000;
+    struct qs_report r;
+    if (qs_read(g_base+QS_STATE,&r,sizeof r)) return;
+    qs_last_report=r;
+    if (now<qs_next_note) return;
+    qs_next_note=now+QS_NOTE_MS;
+    qs_say_report("Running",now);
+    qs_log_fgng_state();
+}
+/* What the game and FGNG left, and what QSSR took. */
+static void qs_log_memory(void) {
+    const uint64_t stock=qs_stock_budget()>>20,left=qs_budget>>20;
+    const uint64_t share=stock-(settings.output==1440 ? QS_POOL_MIB : QS_POOL_4K_MIB);
+    lg("Graphics memory budget: %llu MiB, %llu after other mods, %llu after QSSR",
+       (unsigned long long)stock,(unsigned long long)left,(unsigned long long)(left-share));
+}
+static void qs_settled(int64_t now) {
+    qs_log_fgng();
+    qs_log_memory();
+    qs_check_labels();
+    qs_next_look=now;
+    qs_next_note=now+60000;
 }
 
 /* A function of the game's libkernel, whichever of the three it has. */
@@ -467,8 +604,24 @@ static intptr_t qs_game_call(const char *name) {
     return at;
 }
 static int64_t qs_sizes_at;
+/* Which of the conditions of qs_early was not met. */
+static void qs_say_why(void) {
+    uint8_t known=0,pro=0,selected=0;
+    uint32_t mask=0;
+    uint64_t provider=0;
+    if (qs_read(g_base+QS_MODEL_KNOWN,&known,1) || qs_read(g_base+QS_IS_PRO,&pro,1) || qs_read(g_base+QS_SELECTED,&selected,1) ||
+        qs_read(g_base+QS_CAPS,&mask,4) || qs_read(g_base+QS_PROVIDER,&provider,8)) {
+        lg("Reason: the game's memory could not be read");
+        return;
+    }
+    lg("Reason: %s (late %d, model known %u, Pro %u, upscaler chosen %u, mask %x, provider %s)",
+       known==1 && pro ? "this is a PS5 Pro" : g_late ? "VI.QSSR was loaded too long after the game started" :
+       known!=1 ? "the game did not get far enough in time" : "the game had already chosen its upscaler, or another mod did",
+       g_late,known,pro,selected,mask,provider ? "set" : "empty");
+}
 static void qs_start(void) {
     if (!qs_available) return;
+    qs_choose_copy();
     struct qs_state state={.label="MainCTX"};
     memcpy(state.module,qs_module_path,strlen(qs_module_path)+1);
     state.start_disabled=!settings.enabled;
@@ -476,9 +629,7 @@ static void qs_start(void) {
     if (qs_input_choice<0) return;
     qs_sharpness=settings.sharpness;
     qs_sizes_at=0;
-#ifdef VI_QSSR_LIVE_INPUT
     qs_input_due=qs_input_sent=0;
-#endif
     state.input_request=qs_size(qs_input_choice);
     state.report.sharpness=qs_float_bits(qs_sharpness/100.0f);
     state.output_lines=settings.output;
@@ -487,6 +638,7 @@ static void qs_start(void) {
     QS_TRACE("QSSR: %up to %up, start %s",state.input_lines,state.output_lines,state.start_disabled?"TAA":"QSSR");
     if (!qs_early()) {
         lg("QSSR: requires base PS5 before renderer selection, leaving game settings unchanged");
+        qs_say_why();
         return;
     }
     uint32_t module=0;
@@ -561,7 +713,6 @@ static int qs_set_sharpness(int value) {
     return 0;
 }
 
-#ifdef VI_QSSR_LIVE_INPUT
 /* A resolution request never modifies the active view. GTA latches the
    pair at its normal resize callback, just before recalculating sizes. */
 static int qs_stage_input(int index,int64_t now) {
@@ -595,7 +746,7 @@ static void qs_size_tick(const struct qs_report *r,int64_t now) {
     int mode=qs_provider_mode();
     if (mode==0 || (mode==1 && r->input_pair==wanted && r->phase==QS_DRAWING &&
         r->view_h==r->input && r->view_w==r->input*16/9 && r->frames!=qs_input_frames)) {
-        if (mode) lg("QSSR: input active at %ux%u",r->view_w,r->view_h);
+        if (mode) lg("QSSR: input active at %ux%u to %ux%u",r->view_w,r->view_h,r->width,r->height);
         qs_input_sent=0;
         qs_input_due=0;
         return;
@@ -610,6 +761,7 @@ static void qs_size_tick(const struct qs_report *r,int64_t now) {
         if (mode!=1 || qs_input_sent || r->input_pair==wanted) return;
         qs_input_frames=r->frames;
         qs_input_sent=1;
+        lg("QSSR: changing the input to %up",(unsigned)qs_lines[qs_input_choice]);
         uint8_t request=1;
         if (qs_put(g_base+QS_REFRESH,&request,1)) return;
         /* The renderer can consume the flag before our readback. */
@@ -635,7 +787,6 @@ static void qs_size_tick(const struct qs_report *r,int64_t now) {
     }
     notify("QSSR input unconfirmed. Previous setting restored. Switch QSSR off if needed.");
 }
-#endif
 
 static int qs_mode(void) {
     if (!qs_installed || qs_waiting) return -1;
@@ -678,9 +829,7 @@ static int qs_request(int target,int64_t now) {
             return -1;
         }
     }
-#ifdef VI_QSSR_LIVE_INPUT
     if (!target) qs_input_due=qs_input_sent=0;
-#endif
     qs_change_until=now+12000;
     qs_change_target=target;
     qs_next_check=0;
@@ -783,10 +932,8 @@ static void qs_tick(int64_t now) {
     qs_follow_change(&r,now);
     qs_log_sizes(now);
     int pending=qs_change_until!=0;
-#ifdef VI_QSSR_LIVE_INPUT
     qs_size_tick(&r,now);
     pending=pending || qs_input_due;
-#endif
     qs_next_check=now+(pending ? 250 : 1000);
     if (r.phase==QS_BOUND && r.active && qs_change_until)
         QS_TRACE("QSSR: first frame stage %u, view %ux%u",r.stage,r.view_w,r.view_h);
