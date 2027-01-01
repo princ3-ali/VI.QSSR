@@ -86,12 +86,17 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 
 | | |
 | --- | --- |
-| Ran on | base PS5 on 7.40, GTA VI `PPSA38500` 01.003.001, FGNG 1.0.1-lsfg4, 1.0.1-lsfg4-test8 and 1.0.1-lsfg4-test8-logs |
-| Also ran on | base PS5 on 4.03, GTA VI `PPSA38500` 01.003.001, FGNG 1.0.1-lsfg4 and 1.0.2-lsfg4-test1. See [firmware 4.03](#firmware-403) |
-| Reported to work on | firmware 8.00, GTA VI `PPSA01547` 01.003.001, FGNG test 7 |
-| Sizes tested | include 1008p input and 1800p output |
-| Also worked with | [VIModLoader](https://github.com/flashierpeak/VIModLoader) and the Real Vehicles Pack, [OpenLeonidaMenu](https://github.com/jamesst20/OpenLeonidaMenu/releases/tag/v0.8.1-menu) v0.8.1 |
-| Not tested / not supported | Leonida Enhanced Edition |
+| **Console** | Base PS5 |
+| **Firmware** | 4.03 · 7.40 · 8.00 \* · 13.60 \* |
+| **Game ID** | `PPSA38500` · `PPSA01547` \* |
+| **Game version** | 01.003.001 · 01.002.001 \* |
+| **FGNG** | 1.0.2-lsfg4-test1 · 1.0.1-lsfg4 |
+
+\* Reported to work. Not every combination was tested. On 4.03, see [these notes](#firmware-403).
+
+**Also works with:** [VIModLoader](https://github.com/flashierpeak/VIModLoader) and the Real Vehicles Pack, [OpenLeonidaMenu](https://github.com/jamesst20/OpenLeonidaMenu/releases/tag/v0.8.1-menu) v0.8.1
+
+**Not tested / not supported:** PS5 Pro, Leonida Enhanced Edition
 
 ## How it runs beside FGNG
 
