@@ -6,6 +6,20 @@ I made this fork to use QSSR and FGNG together on my PS5, which is on firmware 7
 
 The QSSR module did not load on 7.40 either, so I backported it: the [converter](#the-module-converter) makes your own copy of the module work on older firmware. I could only test 7.40 and 4.03 myself. Reported to work on some others as well, see [Tested](#tested). Other versions may or may not work. With some logs (`/data/VI-QSSR/payload.log`), I may be able to get it to work on them.
 
+**Features**
+
+- **QSSR and FGNG together:** both run in the game at the same time. If FGNG's optional patches or other mods use up the space QSSR needs, it gets its own.
+- **Settings in the game menu:** turn QSSR on or off and change the sizes, sharpness and textures under **Settings → Display → Upscaling**.
+- **Choose your sizes:** QSSR Input from 480p to 1440p, and QSSR Output at 1440p, 1800p or 2160p. This fork added 1008p input, 1800p output and the **QSSR Sharp Textures** switch. I haven't tested 1800p output yet.
+- **Change QSSR Input while you play:** the picture freezes for under a second. Only QSSR Output needs a restart.
+- **Off means off:** the game goes back to its normal 1440p picture.
+- **Converter for older firmware:** it runs in your browser and uploads nothing. You choose 4.03, 7.00 to 11.60, or 12.00 and newer. The 4.03 file was also reported to work on 6.02.
+- **Fixes file problems by itself:** wrong permissions on the QSSR file, or a file marked as newer than your game (experimental).
+- **Stays off when unsure:** if something in the game is not as expected, VI.QSSR does not turn QSSR on, and the log says why.
+- **Two game versions:** 01.003.001, and 01.002.001 with FGNG 1.0.1-lsfg4 or newer. I could only test 01.003.001.
+- **Clear messages and log:** if QSSR does not start, you get an error code on screen, and `payload.log` helps to find out why.
+- **Works without FGNG too:** it does not need FGNG, but it is designed to work alongside it.
+
 > [!IMPORTANT]
 > A research project, provided as is, with no guarantee of support. I tested it on two consoles only. Save your game first. No Sony or Rockstar files are included, and none will be provided.
 
