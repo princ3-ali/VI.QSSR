@@ -157,6 +157,7 @@ The upscaling code is not changed. Encrypted modules are refused.
 | Converted for 4.03, ran on 4.03 | `03f12be1f7fa6310abc07b6416fed9548bebe4e3a6bd31ad34bc45c15b5df5d6` |
 | Converted for 7.00 to 11.60, ran on 7.40 | `421bc99ed46e4a329dd9db32480309ba77eb864d8936d9092846914722106033` |
 | Converted for 12.00 or newer | `c386a4b246226c14611b22d98c578fe1bbbd2b3a83bd8b1c83ca0485fd84878b` |
+| Converted for 12.00 or newer by another tool, ran on 12.70 and 12.02 | `92e8bb32eb0da5f447e9a79dd5578333123a01e6f1bced77a723b4f591a3e387` |
 | From the earlier converter, ran on 7.40 | `c70fa5037452c17a2f2b56e81e338f04438fff7c3ee96d3e27d8aac03c0ddf11` |
 
 ### Convert with Python instead
