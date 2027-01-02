@@ -1,21 +1,23 @@
 # VI.QSSR for FGNG
 
-Runs Sony's QSSR upscaler and [FGNG](https://github.com/Swordpdf/ps5-fgng) frame generation **side by side** in GTA VI, on a base PS5. I use it on firmware **7.40** and **4.03**.
+Runs Sony's QSSR upscaler and [FGNG](https://github.com/Swordpdf/ps5-fgng) frame generation **side by side** in GTA VI, on a base PS5.
 
-I made this fork to use QSSR and FGNG together on my PS5, which is on firmware 7.40. [VI.QSSR](https://github.com/Clippy95/VI.QSSR) by Clippy95 brings QSSR to the game, and [FGNG](https://github.com/Swordpdf/ps5-fgng) by Swordpdf brings the frame generation. Both wanted the same places in the game's memory, so I changed VI.QSSR to make room for FGNG. FGNG's own files are used as released.
+I built this fork so that [VI.QSSR](https://github.com/Clippy95/VI.QSSR) by Clippy95 and [FGNG](https://github.com/Swordpdf/ps5-fgng) by Swordpdf can run together. VI.QSSR brings QSSR to the game, and FGNG brings the frame generation. Both wanted the same places in the game's memory, so I changed VI.QSSR to make room for FGNG. FGNG's own files are used as released.
 
-The QSSR module did not load on 7.40 either, so I backported it: the [converter](#the-module-converter) makes your own copy of the module work on older firmware. I could only test 7.40 and 4.03 myself. Reported to work on some others as well, see [Tested](#tested). Other versions may or may not work. With some logs (`/data/VI-QSSR/payload.log`), I may be able to get it to work on them.
+From there I built on it, with wider compatibility and a number of new features. I use it on firmware **7.40** and **4.03**, and some others were reported to work, see [Tested](#tested). If yours is not listed, it may or may not work. Send me your `/data/VI-QSSR/payload.log` and I may be able to help.
 
 **Features**
 
 - **QSSR and FGNG together:** both run in the game at the same time. If FGNG's optional patches or other mods use up the space QSSR needs, it gets its own.
+- **Converter for older firmware:** the [converter](#the-module-converter) makes your own copy of the QSSR module work on older firmware. It runs in your browser and uploads nothing. You choose 4.03, 7.00 to 11.60, or 12.00 and newer. The 4.03 file was also reported to work on 6.02.
+- **Two game versions:** 01.003.001, and 01.002.001 with FGNG 1.0.1-lsfg4 or newer. I test on both.
+- **Night flicker fix:** stops the picture from flickering at night with QSSR on, for example near street lamps or headlights. The fix for 01.003.001 is by [Gaarasu](https://github.com/Gaarasu), and I added 01.002.001.
 - **Settings in the game menu:** turn QSSR on or off and change the sizes, sharpness and textures under **Settings → Display → Upscaling**.
-- **Choose your sizes:** QSSR Input from 480p to 1440p, and QSSR Output at 1440p, 1800p or 2160p. This fork added 1008p input, 1800p output and the **QSSR Sharp Textures** switch. I haven't tested 1800p output yet.
+- **Settings page on port 8112 (off by default):** change the same settings from your phone or PC, to compare the picture without going through the in-game menus. See [Settings page](#settings-page).
+- **Choose your sizes:** QSSR Input from 480p to 1440p, and QSSR Output at 1440p, 1800p or 2160p. This fork added 1008p input, 1800p output and the **QSSR Sharp Textures** switch.
 - **Change QSSR Input while you play:** the picture freezes for under a second. Only QSSR Output needs a restart.
-- **Converter for older firmware:** it runs in your browser and uploads nothing. You choose 4.03, 7.00 to 11.60, or 12.00 and newer. The 4.03 file was also reported to work on 6.02.
 - **Fixes file problems by itself:** wrong permissions on the QSSR file, or a file marked as newer than your game (experimental).
 - **Stays off when unsure:** if something in the game is not as expected, VI.QSSR does not turn QSSR on, and the log says why.
-- **Two game versions:** 01.003.001, and 01.002.001 with FGNG 1.0.1-lsfg4 or newer. I could only test 01.003.001.
 - **Clear messages and log:** if QSSR does not start, you get an error code on screen, and `payload.log` helps to find out why.
 - **Works without FGNG too:** it does not need FGNG, but it is designed to work alongside it.
 
@@ -61,6 +63,16 @@ Turning QSSR off returns the game to its normal 1440p picture.
 
 If the QSSR settings can't be added to the menu, you get the message `No QSSR menu this time`. You can then change them in `/data/VI-QSSR/settings.txt` and restart the game.
 
+### Settings page
+
+You can change the QSSR settings from a phone or PC in your home network, on port 8112. This makes it easier to compare the picture and troubleshoot, without going through the in-game menus. The page is off by default.
+
+1. Load VI.QSSR and start the game once. Then close the game.
+2. In `/data/VI-QSSR/settings.txt`, change `SettingsPage=Off` to `SettingsPage=On`.
+3. Start the game and open `http://` followed by your PS5's IP address and `:8112` in a browser.
+
+It has the same five settings as the game menu, and a change shows up in both. The page has no password, so turn it off if you don't trust everyone in your network.
+
 ## How to check that QSSR is working
 
 1. Turn on QSSR under **Settings → Display → Upscaling** and restart the game if you changed the output size.
@@ -76,6 +88,8 @@ QSSR: active at 1706x960 to 2560x1440
 It means QSSR has replaced the game's own upscaler (TAA). The first size is what the game renders, and the second is what QSSR outputs. Yours should match the sizes you chose. The line is written once per game start. When you change the input size while playing, `QSSR: input active at ...` shows the new one.
 
 When you turn QSSR off or on in the menu, the log also shows the real sizes, for example `QSSR: switched off, 2560x1440 to 2560x1440`.
+
+Since build 29, `Night flicker fix: on, QSSR uses the game's own brightness` comes a few seconds later. It means the fix for flickering at night is working.
 
 **These lines should come before it:**
 
@@ -97,6 +111,8 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 | `QSSR unavailable (...). GTA VI kept TAA.` | QSSR did not start. The second number is the error code, for example `8002000d`. The lines above it usually show why. |
 | `set FGNG's Launch Render Size to As shipped` | Change that setting in FGNG, then restart the game |
 | `FGNG is loaded but not in this game` | FGNG did not start in this game |
+| `Night flicker fix: off, ...` | Only this fix is off, QSSR still works. The text after it says why. |
+| `Settings page: port 8112 cannot be used` | Something else on the PS5 uses that port. QSSR still works. |
 | No `active at` line and no error | QSSR is probably switched off, or you were not in the game long enough |
 
 **Check by eye:** switch QSSR off and on in the menu while standing still. The picture should change slightly.
@@ -109,9 +125,9 @@ When you turn QSSR off or on in the menu, the log also shows the real sizes, for
 | --- | --- |
 | **Firmware** | 4.03 · 6.02 \* · 7.40 · 8.00 \* · 12.02 \* · 13.60 \* |
 | **Game ID** | `PPSA38500` · `PPSA01547` \* |
-| **Game version** | 01.003.001 · 01.002.001 \* |
+| **Game version** | 01.003.001 · 01.002.001 |
 
-\* Not tested by me. Reported to work, except 01.002.001, which is supported but has no confirmed report yet. [6.02](https://github.com/princ3-ali/VI.QSSR/issues/8) was with the original VI.QSSR and without FGNG. [12.02](https://github.com/princ3-ali/VI.QSSR/issues/4) and 13.60 used a module that was not made with my converter.
+\* Not tested by me. Reported to work. [6.02](https://github.com/princ3-ali/VI.QSSR/issues/8) was with the original VI.QSSR and without FGNG. [12.02](https://github.com/princ3-ali/VI.QSSR/issues/4) and 13.60 used a module that was not made with my converter.
 
 Not every combination was tested. On 4.03, see [these notes](#firmware-403).
 
@@ -127,7 +143,7 @@ Not every combination was tested. On 4.03, see [these notes](#firmware-403).
 - **Menu:** its rows are added behind FGNG's, so both show up. For this, two jumps in FGNG's running menu code are pointed at VI.QSSR. FGNG's file on the console is not changed.
 - **Safety:** if a place is not as expected, VI.QSSR does not turn QSSR on.
 
-The fork also adds 1008p input, 1800p output and the QSSR Sharp Textures switch. [See all code changes](https://github.com/princ3-ali/VI.QSSR/compare/ace5421...qssr-fgng)
+The fork also adds 1008p input, 1800p output, the QSSR Sharp Textures switch and the settings page. [See all code changes](https://github.com/princ3-ali/VI.QSSR/compare/ace5421...qssr-fgng)
 
 ## The module converter
 
@@ -227,7 +243,7 @@ One session lasted over 30 minutes with 16 display rebuilds and more than 19,000
 | Change the input size automatically in busy places | Works, but the picture freezes 0.75 to 0.84 s each time. Kept only as a menu setting. |
 | PSML option bit 4 (dilated motion vectors) | Refused. PS5_QSSRProbe saw the same, `0x8a8a0016` |
 | PSML small particle mask input | The game leaves it empty. Its stencil tags ground, sky, vehicles, people, plants and props; no particle tag was seen. Four other 8 bit images were not examined. [Log](logs/particle-mask-search.txt) |
-| PSML exposure input | The game's handle is empty on a base PS5, so QSSR's own exposure is used |
+| PSML exposure input | The game's handle is empty on a base PS5. Since build 29, QSSR gets the game's brightness in another way, see [Credits](#credits) |
 
 ### Mistakes worth avoiding
 
@@ -245,7 +261,7 @@ python3 test.py
 python3 converter/test_converter.py
 ```
 
-This branch starts at VI.QSSR v0.2.7 (`ace5421`), because that is the version that was tested. It does not include later VI.QSSR changes, except for the texture bias method from b12 and the message for a missing menu. `main` follows the original project, whose [README](https://github.com/Clippy95/VI.QSSR#readme) covers everything not specific to this fork.
+This branch starts at VI.QSSR v0.2.7 (`ace5421`), because that is the version that was tested. It does not include later VI.QSSR changes, except for the texture bias method from b12, the message for a missing menu, and the night flicker fix from [#35](https://github.com/Clippy95/VI.QSSR/pull/35). `main` follows the original project, whose [README](https://github.com/Clippy95/VI.QSSR#readme) covers everything not specific to this fork.
 
 ## Credits
 
@@ -258,7 +274,8 @@ Also used for this fork:
 
 - [ziernaht](https://github.com/ziernaht): support for FGNG on GTA VI 01.002.001 ([#2](https://github.com/princ3-ali/VI.QSSR/pull/2))
 - [Billyym1](https://github.com/Billyym1): one more known module ([#7](https://github.com/princ3-ali/VI.QSSR/pull/7))
-- Thanks for the compatibility reports: [nimiral](https://github.com/nimiral) for 6.02 ([#8](https://github.com/princ3-ali/VI.QSSR/issues/8)), [AmirHAskari](https://github.com/AmirHAskari) for 8.00, and [dilalej](https://github.com/dilalej) for 12.02 ([#4](https://github.com/princ3-ali/VI.QSSR/issues/4))
+- [Gaarasu](https://github.com/Gaarasu): the night flicker fix for 01.003.001 ([VI.QSSR #35](https://github.com/Clippy95/VI.QSSR/pull/35)). I changed it to run beside FGNG and added 01.002.001
+- Thanks for the compatibility reports: [nimiral](https://github.com/nimiral) for 6.02 ([#8](https://github.com/princ3-ali/VI.QSSR/issues/8)), [AmirHAskari](https://github.com/AmirHAskari) for 8.00, [dilalej](https://github.com/dilalej) for 12.02 ([#4](https://github.com/princ3-ali/VI.QSSR/issues/4)), and [alexmercury647](https://github.com/alexmercury647) for 01.002.001 on 4.03 ([#5](https://github.com/princ3-ali/VI.QSSR/issues/5))
 - [vivr-qssr](https://github.com/johninnl-mirror/vivr-qssr) (GPL-3.0-or-later): version values, signing tool and the preparation method, adapted there from Longshot-PS5 and Mihawk's PS5_Vulkan
 - [AnyPS5](https://github.com/boykopovar/AnyPS5): reference for packet and structure layouts
 - [ps5-tools](https://github.com/CreamyG31337/ps5-tools) (MIT): the first of the two renamed functions
