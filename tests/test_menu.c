@@ -1,5 +1,7 @@
 /* In-memory test of the same Display installer used by the PS5 build.
  * Optional LE_FIXTURE uses the unmodified Leonida 3.3.0 data_tab.h. */
+#include <signal.h>
+#include <sys/resource.h>
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -113,7 +115,7 @@ static void reset(void) {
     list_fixture();
     memcpy(memory+LOOKUP_SITE,lookup_site_original,sizeof lookup_site);
     memcpy(memory+VISIT_SITE,visit_site_original,sizeof visit_site);
-    settings=(struct preferences){1,1112,1440,0,1};
+    settings=(struct preferences){1,1112,1440,0,1,1};
     writes=fail=busy=sharp=tries=0; mode=1;
 }
 
@@ -358,12 +360,53 @@ static void check(enum menu_kind kind,const char *path) {
     d->values[1]=INPUT_FIRST+4; controls_tick(3000);
     controls_tick(4999); assert(!settings_said);
     controls_tick(5000); controls_tick(9000); assert(settings_said==1);
-    flush_settings();
-    FILE *f=fopen(QS_SETTINGS_PATH,"r");
+    /* No row has the settings page. What the file says stays, also when it was edited meanwhile. */
+    static const struct { const char *was; int memory,want; } page[]={{NULL,0,0},{NULL,1,1},{"Input=480p\n",0,0},{"SettingsPage=Off\n",1,0},
+        {"SettingsPage=2\n",0,0},{"QSSR=On\nSettingsPage=On\nInput=480p\n",0,1}};
+    FILE *f;
+    struct preferences p;
+    for (unsigned i=0;i<COUNT(page);i++) {
+        remove(QS_SETTINGS_PATH);
+        if (page[i].was) { f=fopen(QS_SETTINGS_PATH,"w"); assert(f); fputs(page[i].was,f); fclose(f); }
+        settings.page=page[i].memory; assert(save_settings());
+        f=fopen(QS_SETTINGS_PATH,"r"); assert(f); p=read_settings(f); rewind(f);
+        assert(page_line(f)==page[i].want && p.page==page[i].want && p.input==960 && p.output==2160 && p.sharpness==53); fclose(f);
+    }
+    /* When the payload is loaded: a file without the line gets it at its end, once. The rest stays. */
+    static const struct { const char *was,*is; int on; } load[]={
+        {"QSSR=On\nInput=960p\nOutput=2160p\nSharpness=53\nSharpTextures=Off\n","QSSR=On\nInput=960p\nOutput=2160p\nSharpness=53\nSharpTextures=Off\nSettingsPage=Off\n",0},
+        {"# mine\r\n Input = 480p # low\r\nOther=7","# mine\r\n Input = 480p # low\r\nOther=7\nSettingsPage=Off\n",0},
+        {"#SettingsPage=On\n","#SettingsPage=On\nSettingsPage=Off\n",0},{"","SettingsPage=Off\n",0},
+        {"# mine\nSettingsPage=On","# mine\nSettingsPage=On",1},{"SettingsPage=Off\nQSSR=On\n","SettingsPage=Off\nQSSR=On\n",0},
+        {"SettingsPage=2\n","SettingsPage=2\n",0}};
+    for (unsigned i=0;i<COUNT(load);i++) {
+        f=fopen(QS_SETTINGS_PATH,"wb"); assert(f); fputs(load[i].was,f); fclose(f);
+        for (int again=0;again<2;again++) {
+            char is[256]={0};
+            assert(page_at_load(QS_SETTINGS_PATH)==load[i].on);
+            f=fopen(QS_SETTINGS_PATH,"rb"); assert(f && fread(is,1,sizeof is-1,f)); fclose(f);
+            assert(!strcmp(is,load[i].is));
+        }
+    }
+    remove(QS_SETTINGS_PATH);
+    assert(page_at_load(QS_SETTINGS_PATH)==0 && !fopen(QS_SETTINGS_PATH,"r"));
+    assert(page_at_load("/proc/version")==-1);      /* can be read, not written */
+    /* No room left: the file cannot grow. */
+    f=fopen(QS_SETTINGS_PATH,"wb"); assert(f); fputs("QSSR=On\n",f); fclose(f);
+    struct rlimit old,full;
+    assert(!getrlimit(RLIMIT_FSIZE,&old));
+    full=old; full.rlim_cur=8;
+    signal(SIGXFSZ,SIG_IGN); assert(!setrlimit(RLIMIT_FSIZE,&full));
+    const int no_room=page_at_load(QS_SETTINGS_PATH);
+    assert(!setrlimit(RLIMIT_FSIZE,&old) && no_room==-1);
+    remove(QS_SETTINGS_PATH);
+    settings.page=1;
+    save_at=1; flush_settings();
+    f=fopen(QS_SETTINGS_PATH,"r");
     assert(f);
-    struct preferences p=read_settings(f);
+    p=read_settings(f);
     fclose(f);
-    assert(!p.enabled && p.input==960 && p.output==2160 && p.sharpness==53 && !p.textures);
+    assert(!p.enabled && p.input==960 && p.output==2160 && p.sharpness==53 && !p.textures && p.page==1);      /* kept, though no row has it */
     writes=0;
     assert(!try_publish(kind) && !writes);
     memcpy(memory+MOCK_ROOT,before.heap,sizeof before.heap);

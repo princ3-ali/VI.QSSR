@@ -42,6 +42,8 @@ def main():
     inputs=[path.resolve() for path in (args.game,args.module) if path is not None]
     run(sys.executable,"-B",SRC/"qssr/build.py",*inputs,*switches)
     flags="-target x86_64-sie-ps5 -fvisibility-nodllstorageclass=default -fno-plt -fno-stack-protector".split()
+    page=(SRC/"settings_page.html").read_bytes()
+    (OBJ/"settings_page.h").write_text("static const unsigned char settings_page[]={"+",".join(map(str,page))+"};\n")
     objs=[]
     for name in ("crt syscall klog nid kernel rtld rtld_so rtld_sprx rtld_payload rtld_dlfcn "
                  "mdbg patch kernel_procio kernel_iommu _start").split():
@@ -54,10 +56,10 @@ def main():
     run(LD,"-m","elf_x86_64","-r","-o",OBJ/"crt1.o",*objs)
     ssl=ROOT/"third_party/bearssl"
     common_cflags=[*flags,"-isysroot",sdk,"-isystem",sdk/"target/include","-femulated-tls",
-                   "-I",SRC,"-I",ssl/"inc","-I",ssl/"src",
+                   "-I",SRC,"-I",OBJ,"-I",ssl/"inc","-I",ssl/"src",
                    "-ffunction-sections","-fdata-sections","-Wall","-Wextra","-Werror","-O2",*macros]
     units=[]
-    for src in (SRC/"main.c",ssl/"src/hash/sha2small.c",ssl/"src/codec/dec32be.c",ssl/"src/codec/enc32be.c"):
+    for src in (SRC/"main.c",SRC/"web.c",ssl/"src/hash/sha2small.c",ssl/"src/codec/dec32be.c",ssl/"src/codec/enc32be.c"):
         out=OBJ/src.with_suffix(".o").name
         run(CC,*common_cflags,"-c",src,"-o",out)
         units.append(out)

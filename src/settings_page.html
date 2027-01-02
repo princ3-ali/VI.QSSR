@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VI.QSSR settings</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--text:#16191f;--soft:#5b6473;--line:#d9dde4;--on:#1463d6;--ontext:#fff;--warn:#a43b00}
+@media(prefers-color-scheme:dark){:root{--bg:#101318;--card:#1a1f27;--text:#eef1f6;--soft:#a3adbd;--line:#333b48;--on:#5b9dff;--ontext:#08111f;--warn:#ffb07a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:560px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:20px;margin:0}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 16px;margin-top:12px}
+#state{color:var(--soft);font-size:15px;min-height:22px}
+#say{color:var(--warn);font-size:15px;min-height:22px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row>:first-child{flex:1;min-width:0}
+.slide{display:block}
+.slide>div{display:flex;justify-content:space-between}
+small{display:block;color:var(--soft);font-size:13px}
+button,select{font:inherit;min-height:44px;min-width:96px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:0 14px}
+button{cursor:pointer}
+button[aria-pressed=true]{background:var(--on);color:var(--ontext);border-color:var(--on)}
+button:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+input[type=range]{width:100%;height:40px;accent-color:var(--on);margin:0}
+</style></head><body><main>
+<h1>VI.QSSR settings</h1><div id="state" role="status">Connecting...</div>
+<section>
+<div class="row"><span id="lq">QSSR</span><button id="qssr" aria-labelledby="lq"></button></div>
+<div class="row"><label for="input">QSSR Input<small>The picture freezes for under a second.</small></label><select id="input"></select></div>
+<div class="row"><label for="output">QSSR Output<small id="later">Applies after a restart of GTA VI.</small></label><select id="output"></select></div>
+<div class="row slide"><div><label for="sharpness">QSSR Sharpness</label><b id="num"></b></div><input type="range" id="sharpness" min="0" max="100"></div>
+<div class="row"><span id="lt">QSSR Sharp Textures</span><button id="textures" aria-labelledby="lt"></button></div>
+</section>
+<div id="say" role="alert"></div>
+</main>
+<script>
+"use strict";
+const $=i=>document.getElementById(i),all=["qssr","input","output","sharpness","textures"];
+let s=null,hold=0,timer=0,queue=Promise.resolve();
+function send(name,value){
+  queue=queue.then(async()=>{
+    try{const r=await fetch("/set?name="+name+"&value="+value,{method:"POST",headers:{"X-QSSR":"1"}});
+      $("say").textContent=r.ok?"":await r.text()}catch(e){$("say").textContent="The console did not answer."}
+    await new Promise(f=>setTimeout(f,150));await look()})}
+function fill(el,list,now){if(el.options.length!==list.length){el.textContent="";for(const v of list)el.add(new Option(v+"p",v))}if(document.activeElement!==el)el.value=now}
+function show(){
+  const ok=s&&s.game&&s.menu===1;
+  $("state").textContent=!s?"The console did not answer.":!s.game?"GTA VI is not running, or QSSR was skipped this time.":s.menu<0?"The settings could not be added to the game this time.":!s.menu?"Waiting until the game has loaded.":"Connected to GTA VI.";
+  for(const k of all)$(k).disabled=!ok;
+  for(const k of["qssr","textures"]){const v=ok&&s[k];$(k).setAttribute("aria-pressed",v?"true":"false");$(k).textContent=ok?v?"On":"Off":"-"}
+  if(!ok)return;
+  fill($("input"),s.inputs,s.input);fill($("output"),s.outputs,s.output);
+  $("later").textContent=s.running&&s.running!==s.output?"Restart GTA VI to use "+s.output+"p. Now: "+s.running+"p.":"Applies after a restart of GTA VI.";
+  if(Date.now()-hold>1500){$("sharpness").value=s.sharpness;$("num").textContent=s.sharpness}}
+async function look(){try{s=await(await fetch("/state",{cache:"no-store"})).json()}catch(e){s=null}show()}
+for(const k of["qssr","textures"])$(k).onclick=()=>send(k,$(k).getAttribute("aria-pressed")==="true"?0:1);
+for(const k of["input","output"])$(k).onchange=e=>{send(k,e.target.value);e.target.blur()};
+$("sharpness").oninput=e=>{const v=e.target.value;hold=Date.now();$("num").textContent=v;clearTimeout(timer);timer=setTimeout(()=>send("sharpness",v),150)};
+(async function loop(){if(!document.hidden)await look();setTimeout(loop,1500)})();
+</script></body></html>

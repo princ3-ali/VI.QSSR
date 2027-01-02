@@ -56,6 +56,7 @@ static int qs_put(uint64_t addr,const void *bytes,size_t n) {
 #include "qssr/host.h"
 #include "menu.h"
 #include "controls.h"
+#include "page.h"
 #include "menu_start.h"
 
 static int compatible(int peer) {
@@ -96,6 +97,7 @@ static void run_core(pid_t pid, uint64_t base, uint64_t cr3) {
     int new_file=!f && errno==ENOENT;
     settings=read_settings(f);
     if (f) fclose(f);
+    web_enable(settings.page);
     if (new_file && !save_settings()) lg("Cannot create settings.txt");
     log_settings();
     g_cr3=proc_cr3(pid);
@@ -149,7 +151,9 @@ static void run_core(pid_t pid, uint64_t base, uint64_t cr3) {
             }
             if (!g_own_gone) controls_tick(now);
         }
-        usleep(qs_waiting ? 2000 : 50000);
+        page_menu=menu;
+        if (!qs_waiting) web_tick(&page_app);       /* never while the game starts up */
+        usleep(qs_waiting ? 2000 : web_busy() ? 5000 : 50000);
     }
     if (menu==1) flush_settings();
     qs_say_report("The game closed or crashed after",now_ms());

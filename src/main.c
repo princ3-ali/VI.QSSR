@@ -24,8 +24,10 @@
 #include "phys_mem.h"
 #include "proc_list.h"
 #include "paths.h"
+#include "web.h"
+#include "setting_line.h"
 #define OLD_LOGS 2
-#define VERSION "fgng-b28"
+#define VERSION "fgng-b29"
 #define LOCK_PORT 47992
 #define LE_LOCK_PORT 47991
 static const char g_build[]="VI.QSSR " VERSION;
@@ -78,13 +80,17 @@ int main(void) {
     syscall(SYS_thr_set_name,-1,"VI.QSSR.elf");
     mkdir(QS_DATA_DIR,0777);
     log_open();
-    notify(VERSION " loaded. Waiting for GTA VI.");
+    const int line=page_at_load(QS_SETTINGS_PATH),page=line==1;
+    if (line<0) lg("Cannot add SettingsPage to settings.txt");
+    notify(VERSION " loaded. Waiting for GTA VI.%s",page ? " Settings page: port 8112." : "");
+    web_enable(page);
     uint32_t fw=kernel_get_fw_version();
     lg("Console firmware %x.%02x",fw>>24,fw>>16&255);
     pid_t pid=find_gta();
     int first=pid>0;
     for (;;) {
         if (pid<=0) {
+            web_tick(NULL);
             usleep(20000);
             pid=find_gta();
             continue;
@@ -92,7 +98,7 @@ int main(void) {
         gta_dated(pid,first);
         first=0;
         run_title(pid);
-        while (find_gta()==pid) usleep(100000);
+        while (find_gta()==pid) { web_tick(NULL); usleep(100000); }
         pid=-1;
     }
 }

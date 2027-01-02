@@ -46,6 +46,7 @@ def main():
         if args.leonida and BUILD=="01.003.001":
             src=args.leonida.resolve()/"src"
             check("test_menu","-DLE_FIXTURE","-I",src/"game"/BUILD,"-I",src)
+        if os.name!="nt": run(sys.executable,"-B","tests/test_web.py",BUILD)
         if BUILD=="01.003.001":
             run(sys.executable,"-B","tests/test_pages.py",*(["--shared"] if args.leonida else []))
             run(sys.executable,"-B","tests/test_abi.py")

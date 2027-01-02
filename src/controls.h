@@ -51,8 +51,9 @@ static int change(int i,uint32_t v,int64_t now) {
     return 1;
 }
 static void log_settings(void) {
-    lg("Settings: QSSR %s, Input %dp, Output %dp, Sharpness %d, Sharp Textures %s",settings.enabled ? "On" : "Off",
-       settings.input,settings.output,settings.sharpness,settings.textures ? "On" : "Off");
+    lg("Settings: QSSR %s, Input %dp, Output %dp, Sharpness %d, Sharp Textures %s, Settings Page %s",settings.enabled ? "On" : "Off",
+       settings.input,settings.output,settings.sharpness,settings.textures ? "On" : "Off",
+       settings.page ? "On" : "Off");
 }
 static void flush_settings(void) {
     if (save_at && !save_settings()) notify("Could not save settings.txt.");

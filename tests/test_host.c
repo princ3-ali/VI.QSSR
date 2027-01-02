@@ -338,7 +338,7 @@ static void place_once(const char *dump) {
     }
 }
 static void test_places(void) {
-    settings=(struct preferences){1,1080,1440,0,1};
+    settings=(struct preferences){1,1080,1440,0,1,1};
     for (int n=0;n<4000;n++) {
         reset();
         for (unsigned k=rnd()%10;k;k--) {
@@ -418,7 +418,7 @@ static void far_given_up(void) {
 }
 static void far_phase(int phase) { state[offsetof(struct qs_report,phase)]=(unsigned char)phase; }
 static void test_far(void) {
-    settings=(struct preferences){1,1080,1440,0,1};
+    settings=(struct preferences){1,1080,1440,0,1,1};
     /* The console's own padding: patch places stay free now. */
     far_reset(); console_padding();
     static unsigned char before[sizeof pad]; memcpy(before,pad,sizeof pad);
@@ -529,7 +529,7 @@ static void night_draws(int page,int lit) {
     qs_next_check=0; qs_tick(clock_ms+3);
 }
 static void test_night(void) {
-    settings=(struct preferences){1,1080,1440,0,1};
+    settings=(struct preferences){1,1080,1440,0,1,1};
     /* Without FGNG, and in every state of the module. */
     reset(); qs_start();
     assert(qs_installed && qs_night_at && !qs_night_why && !night_entry()); night_right();
@@ -599,7 +599,7 @@ static void test_fgng(void) {
     test_far();
     test_night();
     for (int k=0;k<2;k++) {
-        settings=(struct preferences){1,1080,k?2160:1440,0,1};
+        settings=(struct preferences){1,1080,k?2160:1440,0,1,1};
         reset(); fgng=1; fg_step=fg_launch; qs_start();
         assert(qs_installed && writes==NR && fg_at==60 && !stopped);
         for (unsigned i=0;i<QS_POOL_COUNT;i++) assert(budget_of(i)==((k?5212ull-164:5212ull-76)<<20));
@@ -609,7 +609,7 @@ static void test_fgng(void) {
             for (unsigned j=0;j<QS_POOL_COUNT;j++) assert(budget_of(j)==5212ull<<20);
         }
     }
-    settings=(struct preferences){1,1080,1440,0,1};
+    settings=(struct preferences){1,1080,1440,0,1,1};
     for (unsigned less=2;less<=1024;less+=2) {                 /* any share FGNG takes, seen: 512 and 1024 MiB */
         reset(); fgng=1; fg_magic=FG_MAGIC; fg_slot=FG_PAD; budget((6236ull-less)<<20); qs_start();
         assert(qs_installed && budget_of(0)==(6236ull-less-76)<<20 && budget_of(9)==budget_of(0));
@@ -650,13 +650,16 @@ static void test_fgng(void) {
 }
 #endif
 static void test_settings(void) {
-    static const struct { const char *text; int input,output,textures; } files[]={
-        {"",1080,1440,1},{"Input=1008p\nOutput=1800p\nSharpTextures=Off\n",1008,1800,0},
-        {"Input=1000p\nOutput=1620p\nSharpTextures=On\nOffSize=1440p\nDynamicInput=On\n",1080,1440,1}};
+    static const struct { const char *text; int input,output,textures,page; } files[]={
+        {"",1080,1440,1,0},{"Input=1008p\nOutput=1800p\nSharpTextures=Off\n",1008,1800,0,0},
+        {"SettingsPage=Off\n",1080,1440,1,0},{"SettingsPage = on\n",1080,1440,1,1},{"SettingsPage=2\n",1080,1440,1,0},
+        {"#SettingsPage=On\n",1080,1440,1,0},{"SettingsPage=On\nQSSR=On\n",1080,1440,1,1},
+        {"Input=1000p\nOutput=1620p\nSharpTextures=On\nOffSize=1440p\nDynamicInput=On\n",1080,1440,1,0}};
     for (unsigned i=0;i<sizeof files/sizeof *files;i++) {
         FILE *f=tmpfile(); assert(f); fputs(files[i].text,f); rewind(f);
-        struct preferences p=read_settings(f); fclose(f);
-        assert(p.input==files[i].input && p.output==files[i].output && p.textures==files[i].textures);
+        struct preferences p=read_settings(f); rewind(f);
+        assert((page_line(f)==1)==p.page && page_line(NULL)==-1); fclose(f);
+        assert(p.input==files[i].input && p.output==files[i].output && p.textures==files[i].textures && p.page==files[i].page);
     }
 }
 /* The menu could not be added. One message, and only once QSSR's state is known. */
@@ -664,7 +667,7 @@ static void no_menu(void) {
     const struct preferences kept=settings;
     struct qs_report r={.enabled=1,.active=1,.phase=QS_BOUND};
     reset(); preloaded=1;
-    settings=(struct preferences){1,960,1440,70,1};
+    settings=(struct preferences){1,960,1440,70,1,1};
     qs_start(); assert(qs_installed && !qs_waiting);
     memcpy(state,&r,sizeof r);
     qs_tick(1); assert(!notice_count);
@@ -736,7 +739,7 @@ static void failure_codes(void) {
         {{.phase=QS_ALLOCATE,.error=5},"QSSR memory allocation failed. GTA VI kept TAA. See payload.log.","phase 9 failed, rc 5\n"}};
     const struct preferences kept=settings;
     for (unsigned i=0;i<sizeof cases/sizeof *cases;i++) {
-        reset(); preloaded=1; settings=(struct preferences){1,960,2160,0,1}; qs_start(); assert(qs_installed);
+        reset(); preloaded=1; settings=(struct preferences){1,960,2160,0,1,1}; qs_start(); assert(qs_installed);
         memcpy(state,&cases[i].r,sizeof cases[i].r);
         lines_said[0]=0; qs_tick(1);
         assert(notice_count==1 && !strcmp(notice,cases[i].notice));
@@ -761,7 +764,7 @@ int main(void) {
     _Static_assert(QS_INPUT_COUNT==9 && QS_OUTPUT_COUNT==3,"review resolution presets");
     for (unsigned i=0;i<QS_INPUT_COUNT;i++) for (unsigned out=1440;out<=2160;out+=360) {
         reset();
-        settings=(struct preferences){0,choices[i],out,0,1};
+        settings=(struct preferences){0,choices[i],out,0,1,1};
         qs_start();
         struct qs_state preset;
         memcpy(&preset,state,sizeof preset);
@@ -776,7 +779,7 @@ int main(void) {
 #ifdef FG_LAUNCH
     test_fgng();
 #endif
-    settings=(struct preferences){0,1080,1440,0,1};
+    settings=(struct preferences){0,1080,1440,0,1,1};
 #ifdef VI_QSSR_DEBUG
     /* Descriptor words from the first 1080p -> 1440p console trace. */
     const uint32_t scene[]={0,0xc4700000,0x10dc1df}, output[]={0,0xc4700000,0x167c27f};
