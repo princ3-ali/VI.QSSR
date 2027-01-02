@@ -12,7 +12,6 @@ The QSSR module did not load on 7.40 either, so I backported it: the [converter]
 - **Settings in the game menu:** turn QSSR on or off and change the sizes, sharpness and textures under **Settings → Display → Upscaling**.
 - **Choose your sizes:** QSSR Input from 480p to 1440p, and QSSR Output at 1440p, 1800p or 2160p. This fork added 1008p input, 1800p output and the **QSSR Sharp Textures** switch. I haven't tested 1800p output yet.
 - **Change QSSR Input while you play:** the picture freezes for under a second. Only QSSR Output needs a restart.
-- **Off means off:** the game goes back to its normal 1440p picture.
 - **Converter for older firmware:** it runs in your browser and uploads nothing. You choose 4.03, 7.00 to 11.60, or 12.00 and newer. The 4.03 file was also reported to work on 6.02.
 - **Fixes file problems by itself:** wrong permissions on the QSSR file, or a file marked as newer than your game (experimental).
 - **Stays off when unsure:** if something in the game is not as expected, VI.QSSR does not turn QSSR on, and the log says why.
