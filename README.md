@@ -106,6 +106,7 @@ Since build 29, `Night flicker fix: on, QSSR uses the game's own brightness` com
 | --- | --- |
 | `rc 80020063` | The PS5 refused the module, because it is marked as newer than your game. VI.QSSR then makes a matching copy in `/data/VI-QSSR/matched/`. Your own file is not changed. Let the game load fully, then restart it. |
 | `rc 8002000d` | The PS5 was not allowed to load the module. Since build 28, VI.QSSR fixes the permissions when the game starts. If you still see this, set the `/data/VI-QSSR` folder and the file to 777, then restart the game. |
+| `rc 80020002` | The game did not find the file. Check that it is `/data/VI-QSSR/libScePsmlMfsr2b.prx`. If it is, the game may not be able to see `/data`. Make sure ShadowMountPlus is running |
 | `This libScePsmlMfsr2b.prx is ...` | The file is for a newer firmware than yours. Convert it again and choose your own firmware. |
 | `FGNG skipped this launch` | FGNG leaves one launch alone after a game that closed very early. Close the game and start it again. |
 | `QSSR unavailable (...). GTA VI kept TAA.` | QSSR did not start. The second number is the error code, for example `8002000d`. The lines above it usually show why. |
