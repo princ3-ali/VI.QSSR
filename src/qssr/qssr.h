@@ -52,6 +52,12 @@ enum qs_phase {
     QS_CONTEXT_CREATE, QS_READY, QS_BOUND, QS_DISPATCH, QS_DRAWING,
     QS_RELEASE, QS_RELEASED, QS_LOADING, QS_LINKING, QS_UNAVAILABLE, QS_WAIT_POOL, QS_SELECTED_EARLY, QS_STANDBY, QS_SKIPPED, QS_AUX
 };
+struct qs_frame {
+    const uint32_t *texture[6];
+    uint32_t constants[15];
+    uint32_t sharpness;
+};
+_Static_assert(offsetof(struct qs_frame,sharpness)==108 && offsetof(struct qs_frame,constants)==48,"PSML frame constants");
 struct qs_report {
     uint8_t enabled, phase;
     uint16_t width, height;
@@ -92,6 +98,10 @@ struct qs_state {
     void *shared, *context;
     char module[48], label[8];
     uint32_t output_scale;
+    /* The night fix, qssr_night_device.c. Both stay 0 when PSML measures the scene itself.
+       night_page is the game's sceKernelMapDirectMemory until the page is there. */
+    int (*night)(const uintptr_t *in,struct qs_frame *f);
+    uint64_t night_page;
 };
 /* The words of qssr_wait_device.c, after the state. The block is the one the menu uses. */
 struct qs_far {

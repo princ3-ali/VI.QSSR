@@ -168,6 +168,7 @@ static void qs_begin(void) {
             if (!qs.report.error) qs.report.error=-3;
             return;
         }
+        if (qs.night) qs.night(NULL,NULL);
         qs.report.requested=qs.report.active=!qs.start_disabled;
         qs.report.phase=qs.report.active ? QS_BOUND : QS_STANDBY;
         __atomic_store_n(&qs.report.enabled,1,__ATOMIC_RELEASE);
@@ -221,6 +222,7 @@ void qs_attempt(union qs_view *view,uintptr_t *in,uintptr_t dest) {
     pass.w[56]=pass.w[57]=view->w[62]^0x80000000u;
     pass.w[58]=pass.w[59]=view->w[63]^0x80000000u;
     pass.w[66]=r->phase==QS_DRAWING;
+    if (qs.night && !qs.night(in,NULL)) pass.w[66]=0;
     for (int i=0;i<4;i++) pass.w[68+i]=view->w[17+i];
     pass.w[72]=3;
     pass.w[73]=qs_lod;
@@ -279,12 +281,6 @@ void qs_snapshot(const union qs_view *view,uintptr_t scene) {
     r->snapshot_status=0;
 }
 
-struct qs_frame {
-    const uint32_t *texture[6];
-    uint32_t constants[15];
-    uint32_t sharpness;
-};
-_Static_assert(offsetof(struct qs_frame,sharpness)==108 && offsetof(struct qs_frame,constants)==48,"PSML frame constants");
 int qs_draw(void *context,void *commands,const void *parameters) {
     qs.report.stage=2; /* descriptors prepared */
     if (!context || context!=qs.context || !commands || !parameters) return qs_skip();
@@ -298,6 +294,7 @@ int qs_draw(void *context,void *commands,const void *parameters) {
     /* PSML 2b reads the enable bit at +104 and strength at +108. */
     frame.sharpness=__atomic_load_n(&qs.report.sharpness,__ATOMIC_RELAXED);
     frame.constants[14]=(frame.constants[14]&~8u) | (frame.sharpness ? 10u : 2u);
+    if (qs.night) qs.night(NULL,&frame);
     const struct qs_frame *f=&frame;
 #ifdef VI_QSSR_DEBUG
     /* Record values only. GTA owns the descriptors and the command buffer.

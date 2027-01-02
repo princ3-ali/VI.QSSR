@@ -19,9 +19,12 @@
 #define QS_PM4    0x8F6A600u
 #define QS_PM4_END 0x8F6AB60u /* caves:ignore: exclusive upper bound */
 #define QS_CODE  0x8F6ABC0u
-#define QS_LIMIT 0x8F6B700u
+#define QS_LIMIT 0x8F6B780u
 #define QS_STATE 0xE7C6D00u
 #define QS_END   0xE7C6F00u  /* caves:ignore: exclusive upper bound */
+/* The night fix is made for this place, and put anywhere. */
+#define QS_NIGHT     0x8F6B9A0u
+#define QS_NIGHT_END 0x8F6BEF0u /* caves:ignore: exclusive upper bound */
 #define FG_LAUNCH 0xE7C7800u /* FGNG's launch block */
 #define FG_SLOT   0xA3EAA28u /* the import FGNG hooks last */
 #define FG_PAD    0x8F69300u /* code padding shared with FGNG */

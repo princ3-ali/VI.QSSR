@@ -22,7 +22,7 @@ def compile_device(name, code, limit, source_dir, work, game_dir, optimization='
     section, = [s for s in sections if s[2]&2 and s[5]]
     blob = data(section)
     if entry!=code or section[2]!=6 or section[3]!=code or code+len(blob)>limit:
-        raise ValueError('unexpected device code placement')
+        raise ValueError(f'unexpected device code placement: {name}, {len(blob)} bytes')
     symtab, = [s for s in sections if s[1]==2]
     names = data(sections[symtab[6]])
     symbols = {names[n:names.index(0,n)].decode():v

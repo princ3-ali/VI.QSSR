@@ -50,6 +50,9 @@ VERSIONS = {
         apply_site=0x36f9c5d, apply_orig='488dbc24e0090000488d9424b00d0000ff5068',
         resize_site=0x6414689,
         startup_site=0x84595c2, pool_init_target=0x84b75c0,
+        # The night fix, found by Gaarasu (Clippy95/VI.QSSR pull request #35)
+        night=dict(qs_light_index=0xbe6093c, qs_light_buffers=0xbe605e0),
+        night_flip_site=0x6178be4, night_use_site=0x2005d3,
     ),
     '01.002.001': dict(
         elf_hash='b7127e0e71ee99ee9b12367d9bfb2e4f0d8b366d7d718b22eaddcf091dfea65a',
@@ -79,6 +82,9 @@ VERSIONS = {
         apply_site=0x384294b, apply_orig='488dbc24c0090000488d9424900d0000ff5068',
         resize_site=0x64fe389,
         startup_site=0x84e4c92, pool_init_target=0x85434b0,
+        # The same two places, found in the running game with the patterns of that pull request
+        night=dict(qs_light_index=0xbf03abc, qs_light_buffers=0xbf03760),
+        night_flip_site=0x626ab94, night_use_site=0x21aa8b,
     ),
 }
 
@@ -94,6 +100,19 @@ def layout(ver):
     header=(src/'game'/ver/'data_qssr.h').read_text()
     return tuple(int(re.search(r'#define QS_'+key+r'\s+(0x\w+)u',header)[1],16)
                  for key in ('CODE','LIMIT','STATE','END','PM4','PM4_END'))
+
+def night_layout(ver):
+    header=(src/'game'/ver/'data_qssr.h').read_text()
+    return tuple(int(re.search(r'#define '+key+r'\s+(0x\w+)u',header)[1],16) for key in ('QS_NIGHT','QS_NIGHT_END'))
+
+def night_checks(spec):
+    """Two places in the game's code that name its two values. The index flips once a frame, and
+    the two buffers follow it. The host looks at both before it uses the addresses."""
+    index,buffers=(spec['night'][key] for key in ('qs_light_index','qs_light_buffers'))
+    flip,use=spec['night_flip_site'],spec['night_use_site']
+    return [(flip,b'\x80\x35'+struct.pack('<i',index-(flip+7))+b'\x01'),
+            (use,b'\x48\x63\x05'+struct.pack('<i',index-(use+7))+
+                 b'\x48\x8d\x0d'+struct.pack('<i',buffers-0x38-(use+14))+bytes.fromhex('488b3b488b44c138'))]
 
 def jump(op, site, to):
     return bytes([op])+struct.pack('<i',to-(site+5))
@@ -151,6 +170,7 @@ def routes(spec, text, symbols, state):
     checked(spec['copy_check3'],bytes.fromhex('0fb687d10100004c8b7908488b84c7780200004c8b7008'),b'')
     checked(spec['copy_call_site'],jump(0xe8,spec['copy_call_site'],spec['copy_call_target']),b'')
     checked(spec['copy_flip'],bytes.fromhex('8a87d0010000b10128c1888fd00100008887d1010000c3'),b'')
+    for site,old in night_checks(spec): checked(site,old,b'')
     site=spec['apply_site']
     original=bytes.fromhex(spec['apply_orig'])
     yield checked(site,original,original[:8]+jump(0xe8,site+8,symbols['qs_apply']))
@@ -214,6 +234,22 @@ def build_version(ver, text=None, *, debug=False):
     if len(wait_pieces)!=1:
         raise ValueError('the waiting code is one function')
     wait=wait[:wait_pieces[0][1]]
+    # The night fix: one function, and every reference in it is to the game or to our state.
+    area=night_layout(ver)
+    script='ENTRY(qs_night)\n'
+    for name, addr in dict(spec['night'],qs=state,qs_allocate=game['qs_allocate'],qs_free=game['qs_free']).items():
+        script+=f'{name} = {addr:#x};\n'
+    script+=sections.replace(hex(code)+';',hex(area[0])+';')
+    (work/'qssr_night.ld').write_text(script)
+    night,_,(night_pieces,night_fixups)=compile_device('qssr_night',*area,here,work,game_dir,'-Oz','-fomit-frame-pointer')
+    if len(night_pieces)!=1:
+        raise ValueError('the night fix is one function')
+    night=night[:night_pieces[0][1]]
+    checks=','.join('{%#xu,%d,{%s}}'%(site,len(old),','.join(map(str,old))) for site,old in night_checks(spec))
+    night_lines=['static const uint8_t qs_night_code[] = {'+','.join(map(str,night))+'};',
+                 'static const uint16_t qs_night_fixups[] = {'+','.join(str(at-area[0]) for at,_ in night_fixups)+'};',
+                 'static const struct { uint32_t site; uint8_t size,bytes[24]; } qs_night_checks[] = {'+checks+'};',
+                 f'_Static_assert(QS_NIGHT=={area[0]}u,"stale place of the night fix");']
     pieces=[(pm4+at,size) for at,size in pm4_pieces]+[(code+at,size) for at,size in code_pieces]
     def piece(a):
         return next((i for i,(at,size) in enumerate(pieces) if at<=a<at+size),255)
@@ -258,10 +294,10 @@ def build_version(ver, text=None, *, debug=False):
             'static const struct { uint32_t home; uint16_t size; } qs_pieces[] = {'+','.join('{%#xu,%d}'%p for p in pieces)+'};',
             'static const struct { uint8_t piece; uint16_t at; uint8_t to; } qs_fixups[] = {'+','.join('{%d,%d,%d}'%f for f in fixups)+'};',
             'static const struct { uint8_t route,at,piece; } qs_route_fixups[] = {'+','.join('{%d,%d,%d}'%f for f in route_fixups)+'};',
-            f'_Static_assert(QS_CODE=={code}u && QS_LIMIT=={limit}u && QS_STATE=={state}u && QS_END=={end}u,"stale QSSR layout");']
+            f'_Static_assert(QS_CODE=={code}u && QS_LIMIT=={limit}u && QS_STATE=={state}u && QS_END=={end}u,"stale QSSR layout");']+night_lines
     (work/'qssr_code.h').write_text('\n'.join(lines)+'\n')
     mode=f'verified game {ver}' if text is not None else f'source build for {ver}'
-    print(f'QSSR: {mode}, {len(menu.INPUTS)} input sizes, {len(entries)} graphics sites, {len(blob)} adapter + {len(packets)} frame bytes, {len(wait)} waiting')
+    print(f'QSSR: {mode}, {len(menu.INPUTS)} input sizes, {len(entries)} graphics sites, {len(blob)} adapter + {len(packets)} frame bytes, {len(wait)} waiting, {len(night)} night')
     return entries
 
 def build(elf=None, module=None, *, debug=False):

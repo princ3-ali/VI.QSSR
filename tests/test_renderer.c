@@ -5,12 +5,13 @@
 #include <stdio.h>
 #include "qssr/qssr_device.c"
 #include "qssr/qssr_pm4_device.c"
+#include "qssr/qssr_night_device.c"
 
 struct qs_state qs;
 uint32_t qs_output_width,qs_output_height;
 uint32_t qs_canvas_width,qs_canvas_height;
 static int pro, failure, init_count, allocations, releases, submits, pad_only;
-static uintptr_t commands[4];
+static uintptr_t commands[8];
 uintptr_t *qs_commands(void) { return commands; }
 static uint32_t words[2048];
 static uint32_t stock[]={
@@ -38,7 +39,9 @@ uintptr_t qs_update_dimensions(void *arg) {
     ++resized;
     return 123;
 }
-static int context;
+static _Alignas(16) uint8_t context[0x10000];
+static uint64_t context_bytes=0x4100;
+static int night_pages,night_refused;
 uint8_t qs_selected;
 uintptr_t qs_provider;
 uint32_t qs_caps;
@@ -46,15 +49,23 @@ static int continued;
 void qs_continue_startup(void) { ++continued; }
 int qs_is_pro(void) { return pro; }
 int qs_allocate(uint64_t len,uint64_t align,int kind,uint64_t *address) {
+    if (kind==12) {                     /* the night fix's page */
+        assert(len==0x4000 && align==0x4000 && qs.report.phase==QS_READY && !night_pages);
+        if (night_refused==1) return -1;
+        ++night_pages;
+        *address=0x20000;
+        return 0;
+    }
     assert(qs.report.phase==QS_ALLOCATE);
-    assert(len==0x8000 && align==0x4000 && kind==11);
+    assert(len==((context_bytes+0x3fff)&~0x3fffull) && align==0x4000 && kind==11);
     if (failure==QS_ALLOCATE) return -1;
     *address=0x4000;
     ++allocations;
     return 0;
 }
 int qs_free(uint64_t address,uint64_t len) {
-    assert(address==0x4000 && len==0x8000 && releases<allocations);
+    if (address==0x20000) { assert(len==0x4000 && night_pages==1); --night_pages; return 0; }
+    assert(address==0x4000 && len==((context_bytes+0x3fff)&~0x3fffull) && releases<allocations);
     ++releases;
     return 0;
 }
@@ -72,19 +83,19 @@ static int shared_create(void **out,const struct qs_shared *p) {
 static int shared_release(void *p) { (void)p; assert(0); return -1; }
 static int context_size(struct qs_requirement *req,const struct qs_params *p) {
     assert(!p->shared && !p->regions && !p->count && !p->flags);
-    *req=(struct qs_requirement){0x4100,256,failure==QS_CONTEXT_LAYOUT ? 2 : 1};
+    *req=(struct qs_requirement){context_bytes,256,failure==QS_CONTEXT_LAYOUT ? 2 : 1};
     return failure==QS_CONTEXT_SIZE ? -1 : 0;
 }
 static int context_create(void **out,const struct qs_params *p) {
-    assert(p->count==1 && p->regions->bytes==0x8000 && p->regions->address==0x4000);
+    assert(p->count==1 && p->regions->bytes==((context_bytes+0x3fff)&~0x3fffull) && p->regions->address==0x4000);
     assert(p->width==qs_output_width && p->height==qs_output_height && !p->shared);
     if (failure==QS_CONTEXT_CREATE) return -1;
-    *out=&context;
+    *out=context;
     return 0;
 }
-static int context_release(void *p) { assert(p==&context); return failure==QS_RELEASE ? -1 : 0; }
+static int context_release(void *p) { assert(p==context); return failure==QS_RELEASE ? -1 : 0; }
 static int dispatch(void *p,void *cmd,const void *params) {
-    assert(p==&context && cmd==&commands && params!=&parameters);
+    assert(p==context && cmd==&commands && params!=&parameters);
     const struct qs_frame *f=params;
     assert(!memcmp(f,&parameters,104) && parameters.constants[14]==1);
     assert(f->sharpness==qs.report.sharpness && f->constants[14]==(f->sharpness ? 11u : 3u));
@@ -103,7 +114,7 @@ static int dispatch(void *p,void *cmd,const void *params) {
 static uintptr_t buffers[3][4];
 static struct qs_frame frame_data[3]={FRAME(11),FRAME(22),FRAME(33)};
 static int check_frame(void *p,void *cmd,const void *params) {
-    assert(p==&context && submits<3);
+    assert(p==context && submits<3);
     assert(cmd==&buffers[submits] && !memcmp(params,&frame_data[submits],104));
     assert(((const struct qs_frame *)params)->constants[14]==3);
     assert(((const struct qs_frame *)params)->constants[0]==11u*(submits+1));
@@ -170,7 +181,7 @@ void *qs_record(uintptr_t *out,union qs_view *v,uintptr_t *in) {
     ++records;
     if (no_callback) return out;
     assert(v->q[11]==handle(override?6:0) && !v->q[17] && !v->q[42]);
-    assert(v->q[18]==(uintptr_t)&context);
+    assert(v->q[18]==(uintptr_t)context);
     assert(v->b[332]==((const uint8_t *)in)[96]);
     if (v->b[332]) {
         assert(v->w[140]==qs_mask_slot && qs_mask_slot && in[14] && in[17]);
@@ -242,8 +253,175 @@ static void packets_test(void) {
     assert(qs_launches(words,end)==2 && qs_launches(words,words+3)==0);
     assert(!memcmp(stock,words,sizeof stock));
 }
+/* The night fix against a small model of what the GPU and PSML do. The screen shows the scene:
+   stored by GTA as scene/A, sent through PSML's history, and multiplied by A again. */
+uint32_t qs_light_index;
+uintptr_t qs_light_buffers[2];
+uintptr_t qs_night_context(void) { return (uintptr_t)commands-QS_AGC_COMMANDS; }
+enum { SCENE_AT=0x300000 };
+static _Alignas(0x4000) uint8_t night_memory[0x4000];
+static _Alignas(256) float night_screen_light[4];
+static float night_scene_light[2][4],measured,history_light,shown,history_exposure,history_pre;
+static int night_drawn,night_has_history,night_expected,copies_late;
+static int night_map(void **to,uint64_t n,int access,int flags,uint64_t address,uint64_t align) {
+    assert(!*to && n==0x4000 && access==0x33 && !flags && address==0x20000 && align==0x4000);
+    if (night_refused==2) return -1;
+    memset(night_memory,0xa5,sizeof night_memory);
+    *to=night_memory;
+    return 0;
+}
+static float as_number(uint32_t v) { float f; memcpy(&f,&v,4); return f; }
+static uint32_t as_word(float v) { uint32_t u; memcpy(&u,&v,4); return u; }
+static int night_dispatch(void *p,void *cmd,const void *params) {
+    const struct qs_frame *f=params;
+    assert(p==context && cmd==commands);
+    /* the GPU comes to the copies first */
+    for (const uint32_t *w=words;w<(const uint32_t *)commands[2];w+=7) {
+        assert(w[0]==0xc0055000 && w[1]==0xe0302000 && w[6]==0x40000010);
+        uintptr_t from=(uintptr_t)w[3]<<32|w[2],to=(uintptr_t)w[5]<<32|w[4];
+        if (from-SCENE_AT<sizeof night_scene_light) from=(uintptr_t)night_scene_light+from-SCENE_AT;
+        assert(to>=(uintptr_t)night_memory && to+16<=(uintptr_t)night_memory+0x4000);
+        if (!copies_late) memcpy((void *)to,(const void *)from,16);
+    }
+    const float a=night_scene_light[qs_light_index&1][0],stored=0.18f/a,pre=as_number(f->constants[0]);
+    float exposure;
+    if (f->texture[4]) {
+        const uint32_t *t=f->texture[4];
+        assert(f->constants[14]==1 && t[1]>>20==0x4d && !t[2] && t[3]==0x90000fac && !t[4] && !t[5] && !t[6] && !t[7]);
+        const float *at=(const float *)((((uintptr_t)(t[1]&255)<<32)|t[0])<<8);
+        assert((const uint8_t *)at>=night_memory && (const uint8_t *)at<night_memory+0x4000 && !((uintptr_t)at&255));
+        exposure=at[0];
+    } else {
+        assert(f->constants[14]==3 && f->constants[0]==parameters.constants[0]);
+        exposure=0.18f/0.18f;                      /* PSML's own: the scene did not change */
+    }
+    assert(!!f->texture[4]==night_expected && context[QS_FOLLOW_BYTE]==!night_expected);
+    if (context[QS_FOLLOW_BYTE] && night_drawn) exposure=measured+0.077f*(exposure-measured);
+    measured=exposure;
+    const float now=stored*exposure/pre;
+    history_light=night_has_history ? history_light+0.1f*(now-history_light) : now;
+    history_exposure=exposure; history_pre=pre;
+    shown=history_light*history_pre/history_exposure*a;
+    ++night_drawn;
+    commands[2]+=64;
+    return 0;
+}
+static uintptr_t night_in[22];
+static uint32_t night_pixel[4];
+static struct qs_night_words night_words(void) { struct qs_night_words w; memcpy(&w,&((struct qs_night_slot *)night_memory)->words,sizeof w); return w; }
+/* One frame: GTA's two values, the recorder's way to our code, then PSML. 1 = history kept. */
+static int night_frame_of(float a,float screen,int expected) {
+    static uint32_t *view[4]={0,0,0,night_pixel};
+    static uintptr_t texture[6],buffers[2][4];
+    const uintptr_t at=(uintptr_t)night_screen_light;
+    night_pixel[0]=(uint32_t)(at>>8); night_pixel[1]=0x04d00000|(uint32_t)(at>>40); night_pixel[2]=0; night_pixel[3]=0x90000fac;
+    texture[5]=(uintptr_t)view;
+    night_in[6]=(uintptr_t)texture;
+    for (int i=0;i<2;i++) {
+        ((uint32_t *)buffers[i])[2]=1; ((uint16_t *)buffers[i])[6]=16;
+        buffers[i][3]=SCENE_AT+i*sizeof night_scene_light[i];
+        qs_light_buffers[i]=(uintptr_t)buffers[i];
+    }
+    if (qs_light_index<2) qs_light_index^=1;
+    for (int i=0;i<2;i++) {
+        const float v=i==(int)(qs_light_index&1) ? a : a*3;    /* the other one is for the next frame */
+        night_scene_light[i][0]=v; night_scene_light[i][1]=1/v;
+    }
+    night_screen_light[0]=screen;
+    commands[0]=commands[2]=(uintptr_t)words; commands[1]=commands[3]=(uintptr_t)(words+2048); commands[6]=0;
+    const int kept=!qs.night || qs.night(night_in,NULL);
+    night_expected=expected<0 ? (int)night_words().lit : expected;      /* -1: whatever it is */
+    night_has_history=kept && night_drawn;
+    assert(!qs_draw(context,commands,&parameters));
+    return kept;
+}
+static void night_setup_of(uint64_t map,uint8_t follow) {
+    setup(0);
+    context_bytes=0xc000; night_pages=0; night_drawn=0; measured=1; copies_late=0;
+    memset(context,0,sizeof context);
+    context[QS_FOLLOW_BYTE]=follow;
+    parameters.constants[0]=as_word(1);
+    qs.night=qs_night; qs.night_page=map;
+    qs.api.dispatch=night_dispatch;
+    qs_after_pool();
+    assert(qs.report.enabled && allocations==1);
+    qs.report.view_w=1920; qs.report.view_h=1080;
+    qs_light_index=0;
+}
+/* How much the lit ground pulses on the screen, in percent, after the start. */
+static float night_pulse(int fixed,float *worst) {
+    float low=1e9f,high=0;
+    for (int i=0;i<300;i++) {
+        const float a=i%18<9 ? (i%3 ? 1.1f : 0.85f) : i%2 ? 0.95f : 1.2f;    /* a lamp: -15 to +20% */
+        night_frame_of(a,0.8f,fixed && i>0);
+        if (i<60) continue;
+        if (shown<low) low=shown;
+        if (shown>high) high=shown;
+    }
+    *worst=high/0.18f-1;
+    return 100*(high-low)/0.18f;
+}
+static void night_test(void) {
+    const uint64_t map=(uint64_t)(uintptr_t)night_map;
+    const uint32_t kept=parameters.constants[0];
+    float worst;
+    /* Without it the picture pulses, with it the picture stands still. */
+    night_setup_of(map,1); qs.night=NULL;
+    const float before=night_pulse(0,&worst);
+    night_setup_of(map,1);
+    assert(night_pages==1 && qs.night_page==(uintptr_t)night_memory && context[QS_FOLLOW_BYTE]==1);
+    const float after=night_pulse(1,&worst);
+    assert(before>25 && after<0.01f && worst<0.001f && worst>-0.001f);
+    assert(night_words().lit==1 && night_words().used==299 && night_words().starts==1);
+    /* The screen's exposure follows slowly, or starts over after a cut, and the picture stays. */
+    for (int i=0;i<400;i++) {
+        const uint32_t last=night_words().pre;
+        assert(night_frame_of(1,0.125f,1) && night_words().pre>=last && night_words().pre-last<=(1u<<23)/178);
+        assert(shown>0.18f*0.95f && shown<0.18f*1.05f);      /* a slow drift while it follows, no pulse */
+    }
+    assert(night_frame_of(1,8,1) && !night_frame_of(1,8,1) && night_frame_of(1,8,1) && night_words().starts==2);
+    /* One value is gone for a frame, or nonsense: PSML measures, and its follower is back. */
+    for (int k=0;k<6;k++) {
+        uint32_t *const view3=night_pixel;
+        uintptr_t *b;
+        assert(night_frame_of(1,8,1));
+        if (k==0) qs_light_index=7;
+        if (k==1) { copies_late=1; for (int i=0;i<9;i++) night_frame_of(1,8,-1); assert(!night_words().lit); copies_late=0; }
+        if (k>1) {
+            b=(uintptr_t *)qs_light_buffers[(qs_light_index&1)^1];
+            commands[0]=commands[2]=(uintptr_t)words; commands[3]=(uintptr_t)(words+2048);
+            if (k==2) b[3]|=2;
+            if (k==3) b[3]=1ull<<44;
+            if (k==4) view3[3]=0x80000fac;
+            if (k==5) commands[3]=commands[2]+0xffc;
+            qs_light_index^=1;
+            const int kept_it=qs.night(night_in,NULL);
+            assert(!kept_it && commands[2]==(uintptr_t)words && !night_words().lit);
+            if (k==2 || k==3) b[3]=SCENE_AT;
+        }
+        if (!k) { assert(!night_frame_of(1,8,0) && night_frame_of(1,8,0)); qs_light_index=0; }
+        for (int i=0;i<8;i++) night_frame_of(1,8,-1);
+        assert(night_words().lit);
+    }
+    assert(!qs_drop() && releases==1);
+    /* Nothing of it without the page, the call or the byte we know. */
+    for (int k=0;k<5;k++) {
+        night_refused=k==0 ? 1 : k==1 ? 2 : 0;
+        night_setup_of(k==2 ? 0 : map,k==3 ? 0 : k==4 ? 2 : 1);
+        assert(!qs.night && !qs.night_page && !night_pages && context[QS_FOLLOW_BYTE]==(k==3 ? 0 : k==4 ? 2 : 1));
+        context[QS_FOLLOW_BYTE]=1;
+        for (int i=0;i<3;i++) assert(night_frame_of(1,8,0) && commands[2]==(uintptr_t)words+64);
+        assert(!qs_drop());
+    }
+    night_refused=0;
+    context_bytes=0x4100; parameters.constants[0]=kept;
+    setup(0); qs.night=qs_night; qs.night_page=map; qs_after_pool();       /* a context without that byte */
+    assert(!qs.night && !night_pages && !qs_drop());
+    printf("Night fix: the lit ground pulses by %.0f%% without it, %.3f%% with it. Cuts, gaps and refusals passed\n",before,after);
+}
 int main(void) {
     packets_test();
+    night_test();
     for (int problem=0;problem<5;problem++) {
         setup(problem==1 ? QS_ALLOCATE : problem==4 ? QS_CONTEXT_CREATE : 0);
         qs_selected=problem==2; qs_provider=problem==3;
@@ -317,7 +495,7 @@ int main(void) {
         qs_scale(qs_taa.w);
         old=choices[i];
         assert(lines(qs_taa.w[36])==old && qs.report.input==old);
-        assert(qs.report.phase==QS_BOUND && qs.context==&context && allocations==1 && !releases);
+        assert(qs.report.phase==QS_BOUND && qs.context==context && allocations==1 && !releases);
         assert(lines(qs_taa.w[37])==1440);
     }
     assert(!qs_drop());
@@ -368,7 +546,7 @@ int main(void) {
         assert(qs_taa.w[36]==qs_default_scale && qs_taa.w[37]==qs_default_scale);
         render(0,0);
         assert(!qs.report.active && qs_resize(&on)==123 && qs.report.active);
-        assert(qs.context==&context && allocations==1 && qs.report.phase==QS_BOUND);
+        assert(qs.context==context && allocations==1 && qs.report.phase==QS_BOUND);
         qs_scale(qs_taa.w);
         assert(lines(qs_taa.w[36])==1080 && lines(qs_taa.w[37])==1440);
         fresh=1;
@@ -471,7 +649,7 @@ int main(void) {
     assert(qs.report.frames==16 && submits==18 && qs.report.phase==QS_DISPATCH);
     assert(qs.report.bypasses==15 && qs.report.skipped==15);
     failure=QS_RELEASE;
-    assert(qs_drop() && !releases && qs.context==&context);
+    assert(qs_drop() && !releases && qs.context==context);
     failure=0;
     assert(!qs_drop() && releases==1);
     setup(0);

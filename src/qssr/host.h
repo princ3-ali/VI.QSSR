@@ -2,6 +2,7 @@
 #include "game_build.h"
 #include "qssr.h"
 #include "exports.h"
+#include "night.h"
 #include "data_qssr.h"
 struct qs_route { uint32_t site; uint8_t size,before[19],after[19]; };
 #include "qssr_code.h"
@@ -20,6 +21,11 @@ static enum { FAR_NO, FAR_WAITING, FAR_IN_BLOCK, FAR_PROVEN } qs_far_state;
 #endif
 static const char *qs_module_path;
 static struct qs_offsets qs_selected_offsets;
+/* The night fix. Anything in doubt turns only this off: qs_night_why then says what it was. */
+static const char *qs_night_why;
+static uint32_t qs_night_at,qs_night_module;
+static uint64_t qs_night_map;
+static int qs_night_logged;
 static uint32_t qs_module_sdk[2],qs_copy_sdk[2];
 static uint64_t qs_sdk_at;
 static const char *qs_own_path;
@@ -98,6 +104,10 @@ static void qs_begin_launch(const char *title) {
     qs_change_until=0;
     qs_next_check=0;
     qs_available=0;
+    qs_night_why=NULL;
+    qs_night_at=qs_night_module=0;
+    qs_night_map=0;
+    qs_night_logged=0;
     qs_module_path=NULL;
     qs_copy_there=qs_uses_copy=qs_fgng_absent=0;
     qs_say_again=qs_no_menu_until=0;
@@ -291,23 +301,93 @@ static int qs_block_proven(void) {
     return 0;
 #endif
 }
+/* Before its place is looked for: is this the code whose two values it reads? */
+static void qs_night_check(void) {
+    for (size_t i=0;i<sizeof qs_night_checks/sizeof *qs_night_checks;i++)
+        if (!qs_matches(g_base+qs_night_checks[i].site,qs_night_checks[i].bytes,qs_night_checks[i].size))
+            qs_night_why="the game's code is different";
+    if (!qs_night_map) qs_night_why="a function of the game was not found";
+}
+/* A free place in the padding that the adapter leaves, never one of a patch that is off now. */
+static int qs_night_fit(void) {
+    static const struct { uint32_t at,size; } caves[]={FG_CAVES};
+    static uint8_t used[FG_PAD_END-FG_PAD];
+    const unsigned size=sizeof qs_night_code;
+    uint32_t at;
+    if (qs_night_why) return 1;             /* nothing to place */
+    if (qs_read(g_base+FG_PAD,used,sizeof used)) return 0;
+    for (unsigned p=0;p<QS_PIECES;p++) memset(used+(qs_where[p]-FG_PAD),1,qs_pieces[p].size);
+    if (!pad_gap(used,size,&at)) return 0;
+    for (size_t i=0;i<sizeof caves/sizeof *caves;i++)
+        if (caves[i].at<at+size && at<caves[i].at+caves[i].size) return 0;
+    qs_night_at=at;
+    return 1;
+}
+static void qs_night_put(void) {
+    uint8_t code[sizeof qs_night_code];
+    if (!qs_night_at) return;
+    memcpy(code,qs_night_code,sizeof code);
+    for (size_t i=0;i<sizeof qs_night_fixups/sizeof *qs_night_fixups;i++) qs_shift(code+qs_night_fixups[i],QS_NIGHT-qs_night_at);
+    if (qs_put(g_base+qs_night_at,code,sizeof code)) return;
+    qs_night_at=0;
+    qs_night_why="its code could not be written";
+}
+/* Once the module is in the game, and before QSSR starts. */
+static void qs_night_arm(void) {
+    if (!qs_night_at || !qs_night_module) return;
+    const intptr_t base=kernel_dynlib_mapbase_addr(g_pid,qs_night_module);
+    if (base<=0 || !qs_matches((uint64_t)base+QS_FOLLOW_SITE,qs_follow_code,sizeof qs_follow_code)) {
+        qs_night_why="this QSSR file is a different one";
+        return;
+    }
+    const uint64_t page=qs_night_map,entry=g_base+qs_night_at;
+    if (!qs_put(g_base+QS_STATE+offsetof(struct qs_state,night_page),&page,sizeof page) ||
+        !qs_put(g_base+QS_STATE+offsetof(struct qs_state,night),&entry,sizeof entry)) qs_night_why="it could not be switched on";
+}
+/* 1 = QSSR has the page. words: what it did so far. */
+static int qs_night_words(struct qs_night_words *words) {
+    uint64_t at[2];
+    _Static_assert(offsetof(struct qs_state,night_page)==offsetof(struct qs_state,night)+8,"the night fix's words");
+    return !qs_read(g_base+QS_STATE+offsetof(struct qs_state,night),at,sizeof at) && at[0] && at[1] &&
+           !qs_read(at[1]+offsetof(struct qs_night_slot,words),words,sizeof *words);
+}
+static void qs_night_log(const struct qs_report *r) {
+    struct qs_night_words words;
+    if (qs_night_logged || r->phase!=QS_DRAWING || r->frames<120) return;
+    qs_night_logged=1;
+    if (qs_night_why) lg("Night flicker fix: off, %s",qs_night_why);
+    else if (!qs_night_words(&words)) lg("Night flicker fix: off, no memory for it, or this QSSR file is a different one");
+    else if (!words.lit) lg("Night flicker fix: on, but the game's brightness was not found. QSSR measures it");
+    else lg("Night flicker fix: on, QSSR uses the game's own brightness");
+}
+static void qs_night_note(void) {
+    struct qs_night_words words;
+    if (!qs_night_why && qs_night_words(&words))
+        lg("Night flicker fix: used in %u frames, %u fresh starts, now %s",words.used,words.starts,words.lit ? "in use" : "not in use");
+}
+#define QS_NIGHT_NO_ROOM "there is no room for its code"
 /* The adapter's usual place, or beside FGNG the free padding or a block. */
 static int qs_place(void) {
     static const uint8_t blank_packets[sizeof qs_packets]={0};
     static const uint8_t blank_code[sizeof qs_code]={0};
     for (unsigned p=0;p<QS_PIECES;p++) qs_where[p]=qs_pieces[p].home;
     if (qs_matches(g_base+QS_PM4,blank_packets,sizeof blank_packets) &&
-        qs_matches(g_base+QS_CODE,blank_code,sizeof blank_code)) return 1;
+        qs_matches(g_base+QS_CODE,blank_code,sizeof blank_code)) {
+        if (!qs_night_fit()) qs_night_why=QS_NIGHT_NO_ROOM;
+        return 1;
+    }
 #ifdef FG_PAD
     static uint8_t used[FG_PAD_END-FG_PAD];
     if (!qs_beside_fgng || qs_read(g_base+FG_PAD,used,sizeof used)) return 0;
     /* Places of patches that are off now stay free if there is another way. */
-    if (qs_fit_try(used,0,2)) return 1;
+    const int near=qs_fit_try(used,0,2);
+    if (near && qs_night_fit()) return 1;
     if (qs_far_room(used)) {
         qs_far_state=FAR_WAITING;
         return 1;
     }
-    if (qs_fit_try(used,2,QS_NEAR_TRIES)) return 1;
+    if (!qs_night_why) qs_night_why=QS_NIGHT_NO_ROOM;
+    if (near || qs_fit_try(used,2,QS_NEAR_TRIES)) return 1;
     lg("QSSR: no free place for its code");
     qs_log_gaps(used);
 #endif
@@ -383,6 +463,7 @@ static int qs_publish(const struct qs_state *state) {
     const uint64_t share=qs_stock_budget()-((uint64_t)qs_pool_mib(state)<<20);
     if (game_stop()) return 0;
     int ok=0;
+    qs_night_check();
     if (qs_early() && qs_original() &&
         qs_matches(g_base+QS_STATE,blank_state,sizeof blank_state) && !qs_fgng_overlaps() && qs_place() &&
         qs_put(g_base+QS_STATE,state,sizeof *state)) {
@@ -392,7 +473,11 @@ static int qs_publish(const struct qs_state *state) {
             ok=qs_put_waiting() && qs_put_routes(QS_POOL_START,QS_ROUTES,qs_budget-share);
         else
 #endif
-        ok=qs_put_pieces() && qs_put_routes(0,QS_ROUTES,qs_budget-share);
+        {
+            qs_night_put();
+            qs_night_arm();
+            ok=qs_put_pieces() && qs_put_routes(0,QS_ROUTES,qs_budget-share);
+        }
     }
     game_cont();
     return ok;
@@ -414,13 +499,17 @@ static void qs_far_tick(void) {
             qs_where[p]=at;
             at=(at+qs_pieces[p].size+15)&~15u;
         }
+        if (!qs_night_why) qs_night_at=at;
         placed=1;
     } else {
         static uint8_t used[FG_PAD_END-FG_PAD];
         placed=!qs_read(g_base+FG_PAD,used,sizeof used) && qs_fit_try(used,0,QS_NEAR_TRIES);
         if (!placed) qs_log_gaps(used);
+        else if (!qs_night_fit()) qs_night_why=QS_NIGHT_NO_ROOM;
     }
     if (placed) {
+        qs_night_put();
+        qs_night_arm();
         size_t i=0;
         while (i<QS_POOL_START && qs_matches(g_base+qs_routes[i].site,qs_routes[i].before,qs_routes[i].size)) i++;
         if (i<QS_POOL_START) lg("QSSR: renderer changed at %x",qs_routes[i].site);
@@ -592,6 +681,7 @@ static void qs_note(int64_t now) {
     if (now<qs_next_note) return;
     qs_next_note=now+QS_NOTE_MS;
     qs_say_report("Running",now);
+    qs_night_note();
     qs_log_fgng_state();
 }
 /* What the game and FGNG left, and what QSSR took. */
@@ -678,7 +768,10 @@ static void qs_start(void) {
         }
         state.report.module=module;
         state.report.linked=1;
+        qs_night_module=module;
     }
+    const intptr_t map=qs_game_call("sceKernelMapDirectMemory");
+    qs_night_map=map>0 ? (uint64_t)map : 0;
     /* Last: the game must not read its budget between FGNG's writes and ours. */
     qs_after_fgng();
     qs_installed=qs_publish(&state);
@@ -965,8 +1058,11 @@ static void qs_tick(int64_t now) {
         struct qs_api api={0};
         uint32_t result=2;
         if (qs_exports((uint32_t)r.module,&api) &&
-            qs_put(g_base+QS_STATE+offsetof(struct qs_state,api),&api,sizeof api))
+            qs_put(g_base+QS_STATE+offsetof(struct qs_state,api),&api,sizeof api)) {
             result=1;
+            qs_night_module=(uint32_t)r.module;
+            qs_night_arm();
+        }
         if (!qs_put(g_base+QS_STATE+offsetof(struct qs_report,linked),&result,sizeof result))
             lg("QSSR: could not acknowledge PSML exports");
         QS_TRACE("QSSR: PSML 2b module %x, exports %s",r.module,result==1?"verified":"unavailable");
@@ -985,6 +1081,7 @@ static void qs_tick(int64_t now) {
     qs_next_check=now+(pending ? 250 : 1000);
     if (r.phase==QS_BOUND && r.active && qs_change_until)
         QS_TRACE("QSSR: first frame stage %u, view %ux%u",r.stage,r.view_w,r.view_h);
+    qs_night_log(&r);
     if (r.phase==qs_last_phase) {
 #ifdef VI_QSSR_DEBUG
         if (r.phase==QS_DRAWING && qs_announced==1 && r.frames>=120) {

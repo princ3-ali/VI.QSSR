@@ -72,6 +72,12 @@ static uint32_t param_at,params[6];
 static int relro_gap;
 static void (*fg_step)(void);
 static unsigned char *route_at(uint64_t addr,size_t n);
+/* The night fix: two places in the game's code, one in QSSR's, and its page. */
+#define NIGHT_PAGE 0x500000000ull
+static unsigned char night_site[2][24];
+static unsigned char follow_site[11],night_words[16];
+static int no_map,night_fails;
+static unsigned char *night_byte(uint64_t addr,size_t n);
 static int qs_read(uint64_t addr,void *data,size_t n) {
     ++reads;
     memset(data,0,n);
@@ -97,6 +103,7 @@ static int qs_read(uint64_t addr,void *data,size_t n) {
 #endif
     if (addr>=QS_FAR && addr+n<=QS_FAR+sizeof far_words) memcpy(data,far_words+(addr-QS_FAR),n);
     if (route_at(addr,n)) memcpy(data,route_at(addr,n),n);
+    if (night_byte(addr,n)) memcpy(data,night_byte(addr,n),n);
     return 0;
 }
 /* A stand-in for FGNG: its launch writes appear while it holds the game. */
@@ -121,6 +128,7 @@ static int qs_put(uint64_t addr,const void *value,size_t n) {
         memcpy(refresh,value,n);
         return 1;
     }
+    if (night_fails && n==(size_t)night_fails) return 0;
     memcpy(at(addr,n),value,n);
     if (addr>=CODE_START) return 1;
     assert(stopped);
@@ -161,7 +169,8 @@ static int kernel_dynlib_handle(int p,const char *s,uint32_t *m) {
 }
 static intptr_t kernel_dynlib_mapbase_addr(int p,int m) { (void)p;(void)m;return 0x10000; }
 static intptr_t kernel_dynlib_dlsym(int p,int h,const char *name) {
-    (void)p;(void)h;assert(!strcmp(name,"sceKernelLoadStartModule") || !strcmp(name,"sceKernelUsleep") || !strcmp(name,"sceKernelAvailableDirectMemorySize"));return 1;
+    (void)p;(void)h;assert(!strcmp(name,"sceKernelLoadStartModule") || !strcmp(name,"sceKernelUsleep") || !strcmp(name,"sceKernelAvailableDirectMemorySize") || !strcmp(name,"sceKernelMapDirectMemory"));
+    return strcmp(name,"sceKernelMapDirectMemory") ? 1 : no_map ? 0 : 0x800045670;
 }
 static intptr_t kernel_dynlib_resolve(int p,int h,const char *name) {
     (void)p;
@@ -198,7 +207,13 @@ static unsigned char *at(uint64_t addr,size_t n) {
     if (addr>=QS_CODE && addr+n<=QS_LIMIT) return arena+(addr-QS_CODE);
 #endif
     for (unsigned i=0;i<NR;i++) if (addr==qs_routes[i].site && n==qs_routes[i].size) return bytes[i];
+    if (night_byte(addr,n)) return night_byte(addr,n);
     assert(0);return NULL;
+}
+static unsigned char *night_byte(uint64_t addr,size_t n) {
+    for (int i=0;i<2;i++) if (addr==qs_night_checks[i].site && n==qs_night_checks[i].size) return night_site[i];
+    if (addr==0x10000+QS_FOLLOW_SITE && n==sizeof follow_site) return follow_site;
+    return addr==NIGHT_PAGE+offsetof(struct qs_night_slot,words) && n==sizeof night_words ? night_words : NULL;
 }
 static unsigned char *route_at(uint64_t addr,size_t n) {
     for (unsigned i=0;i<NR;i++) if (addr==qs_routes[i].site && n==qs_routes[i].size) return bytes[i];
@@ -227,6 +242,10 @@ static void reset(void) {
 #endif
     memset(state,0,sizeof state); qs_last_phase=-1; qs_waiting=qs_next_check=0;
     for (unsigned i=0;i<NR;i++) memcpy(bytes[i],qs_routes[i].before,qs_routes[i].size);
+    no_map=night_fails=0;
+    memset(night_words,0,sizeof night_words);
+    memcpy(follow_site,qs_follow_code,sizeof follow_site);
+    for (int i=0;i<2;i++) memcpy(night_site[i],qs_night_checks[i].bytes,sizeof night_site[i]);
 }
 #define SAID(text) (strstr(lines_said,text)!=NULL)
 #ifdef FG_LAUNCH
@@ -256,6 +275,15 @@ static const char *placed_to(void) {
     return name;
 }
 static uint32_t leads(const unsigned char *rel,uint32_t at) { int32_t v; memcpy(&v,rel,4); return at+4+(uint32_t)v; }
+/* The night fix as it was written: every reference leads to where it did. Returns its end. */
+static uint32_t night_right(void) {
+    if (!qs_night_at) return 0;
+    for (unsigned i=0;i<sizeof qs_night_fixups/sizeof *qs_night_fixups;i++) {
+        const uint32_t o=qs_night_fixups[i],to=leads(qs_night_code+o,QS_NIGHT+o);
+        assert(leads(at(qs_night_at+o,4),qs_night_at+o)==to && (to<FG_PAD || to>=FG_PAD_END));
+    }
+    return qs_night_at+sizeof qs_night_code;
+}
 static void place_once(const char *dump) {
     static const struct { uint32_t at,size; } caves[]={FG_CAVES};
     static unsigned char before[sizeof pad], ours[sizeof pad];
@@ -274,7 +302,11 @@ static void place_once(const char *dump) {
             ours[a]=1;
         }
     }
+    const uint32_t night_end=night_right();
+    if (qs_night_at) for (uint32_t a=qs_night_at;a<night_end;a++) { assert(!before[a-FG_PAD] && !ours[a-FG_PAD]); ours[a-FG_PAD]=2; }
     for (unsigned a=0;a<sizeof pad;a++) if (!ours[a]) assert(pad[a]==before[a]);
+    for (unsigned c=0;c<sizeof caves/sizeof *caves;c++)        /* never in a patch's place */
+        for (unsigned i=0;i<caves[c].size;i++) assert(ours[caves[c].at-FG_PAD+i]!=2);
     int in_cave=0;
     if (moved_any) for (unsigned c=0;c<sizeof caves/sizeof *caves;c++)
         for (unsigned i=0;i<caves[c].size;i++) in_cave|=ours[caves[c].at-FG_PAD+i];
@@ -476,6 +508,85 @@ static void test_far(void) {
     assert(near>300 && far>300);
     printf("Block: handover, fallback, rollback and timeout passed. 4000 layouts: %u in the padding, %u in a block, %u without room\n",near,far,none);
 }
+static uint64_t night_entry(void) { uint64_t v; memcpy(&v,state+offsetof(struct qs_state,night),8); return v; }
+static uint64_t night_handed(void) { uint64_t v; memcpy(&v,state+offsetof(struct qs_state,night_page),8); return v; }
+/* The game has loaded the module and waits for its functions. */
+static void night_link(void) {
+    struct qs_report r={.module=3,.phase=QS_LINKING};
+    memcpy(state,&r,sizeof r);
+    qs_tick(clock_ms);
+    assert(state[offsetof(struct qs_report,linked)]==1);
+}
+static void night_draws(int page,int lit) {
+    const uint64_t at=page ? NIGHT_PAGE : 0;
+    const struct qs_night_words w={.lit=(uint32_t)lit,.used=119,.starts=2};
+    struct qs_report r={.enabled=1,.active=1,.phase=QS_DRAWING,.frames=119,.linked=1};
+    memcpy(state+offsetof(struct qs_state,night_page),&at,8);
+    memcpy(night_words,&w,sizeof w);
+    memcpy(state,&r,sizeof r); qs_next_check=0; qs_waiting=0; qs_tick(clock_ms+1);
+    assert(!SAID("Night flicker fix"));
+    r.frames=120; memcpy(state,&r,sizeof r); qs_next_check=0; qs_tick(clock_ms+2);
+    qs_next_check=0; qs_tick(clock_ms+3);
+}
+static void test_night(void) {
+    settings=(struct preferences){1,1080,1440,0,1};
+    /* Without FGNG, and in every state of the module. */
+    reset(); qs_start();
+    assert(qs_installed && qs_night_at && !qs_night_why && !night_entry()); night_right();
+    for (unsigned p=0;p<QS_PIECES;p++) assert(!qs_moved(p));
+    night_link(); assert(night_entry()==qs_night_at && night_handed()==0x800045670);
+    night_draws(1,1); assert(SAID("Night flicker fix: on, QSSR uses the game's own brightness\n"));
+    lines_said[0]=0; qs_next_look=qs_next_note=0; qs_note(clock_ms+10);
+    assert(SAID("Night flicker fix: used in 119 frames, 2 fresh starts, now in use\n"));
+    reset(); qs_start(); night_link(); night_draws(1,0); assert(SAID("on, but the game's brightness was not found"));
+    reset(); qs_start(); night_link(); night_draws(0,0); assert(SAID("off, no memory for it"));
+    reset(); preloaded=1; qs_start(); assert(qs_installed && night_entry()==qs_night_at);
+    /* Anything else than expected turns off this, and only this. */
+    for (int k=0;k<5;k++) {
+        reset();
+        if (k<2) night_site[k][2]^=1;
+        if (k==2) no_map=1;
+        if (k==3) follow_site[3]^=1;
+        if (k==4) night_fails=sizeof qs_night_code;
+        qs_start(); assert(qs_installed && writes==NR && (k==3)==(qs_night_at!=0));
+        night_link(); assert(!night_entry() && !night_handed() && qs_night_why);
+        if (k!=3) for (unsigned a=QS_LIMIT-FG_PAD;a<sizeof pad;a++) assert(!pad[a]);
+        night_draws(0,0);
+        assert(SAID(k<2 ? "off, the game's code is different\n" : k==2 ? "off, a function of the game was not found\n" :
+                    k==3 ? "off, this QSSR file is a different one\n" : "off, its code could not be written\n"));
+        lines_said[0]=0; qs_next_look=qs_next_note=0; qs_note(clock_ms+10); assert(!SAID("Night"));
+    }
+    /* Not carried into the next launch. */
+    reset(); assert(!qs_night_why && !qs_night_at && !qs_night_module && !qs_night_map);
+    /* Another mod is where it would go: QSSR stays as it is. */
+    reset(); memset(pad+(QS_LIMIT-FG_PAD),0xcc,FG_PAD_END-QS_LIMIT); memset(pad,0xcc,QS_PM4-FG_PAD); qs_start();
+    assert(qs_installed && !qs_night_at && writes==NR); night_link(); assert(!night_entry());
+    night_draws(0,0); assert(SAID("off, there is no room for its code\n"));
+    /* Beside FGNG: room for QSSR but not for this. Then both go in a block, if there can be one. */
+    for (int k=0;k<2;k++) {
+        far_reset(); block_there=k;
+        memset(pad,0xcc,QS_PM4-FG_PAD); memset(pad+(QS_LIMIT-FG_PAD),0xcc,FG_PAD_END-0x500-QS_LIMIT);
+        pad[QS_PM4-FG_PAD]=0xcc;
+        qs_start(); assert(qs_installed);
+        if (k) { assert(qs_far_state==FAR_NO && !qs_night_at && qs_night_why); continue; }
+        far_waits(); assert(!qs_night_at && !night_entry());
+        game_maps(QS_BLOCK); qs_tick(clock_ms); far_done();
+        assert(qs_night_at>QS_BLOCK_CODE && night_right()<QS_BLOCK+0x3c000);
+    }
+    /* The block of the owner's console, before and after the module is there. */
+    for (int k=0;k<2;k++) {
+        far_reset(); console_padding(); preloaded=k;
+        qs_start(); far_waits(); game_maps(QS_BLOCK); qs_tick(clock_ms); far_done(); night_right();
+        for (unsigned p=0;p<QS_PIECES;p++) assert(qs_where[p]+qs_pieces[p].size<=qs_night_at);
+        assert(night_entry()==(k ? qs_night_at : 0));
+        if (!k) { far_phase(QS_LOADING); qs_tick(clock_ms); night_link(); assert(night_entry()==qs_night_at); }
+    }
+    /* No block after all. */
+    far_reset(); console_padding(); qs_start(); far_waits(); game_maps(UINT64_MAX); qs_tick(clock_ms); far_done(); night_right();
+    far_reset(); console_padding(); qs_start(); far_waits(); night_fails=sizeof qs_night_code; game_maps(QS_BLOCK); qs_tick(clock_ms); far_done();
+    assert(!qs_night_at && qs_night_why);
+    puts("Night fix: placed, checked, switched on, and off alone when in doubt");
+}
 static void fg_never(void) { assert(!writes); }
 static void fg_too_late(void) { if (clock_ms>=100) live=1; }
 static void test_fgng(void) {
@@ -486,6 +597,7 @@ static void test_fgng(void) {
     _Static_assert(QS_PM4>FG_PAD && QS_LIMIT<=FG_PAD_END && QS_PM4_END<=QS_CODE,"code padding");
     test_places();
     test_far();
+    test_night();
     for (int k=0;k<2;k++) {
         settings=(struct preferences){1,1080,k?2160:1440,0,1};
         reset(); fgng=1; fg_step=fg_launch; qs_start();
